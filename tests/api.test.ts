@@ -234,6 +234,7 @@ describe('API Auth, Governance, Immutability, OCC, and Audit Logging', () => {
     const cfgRes = await request(app).get('/api/auth/config');
     expect(cfgRes.status).toBe(200);
     expect(typeof cfgRes.body.googleEnabled).toBe('boolean');
+    expect('adminContactEmail' in cfgRes.body).toBe(true);
 
     const prevClient = process.env.GOOGLE_CLIENT_ID;
     const prevViteClient = process.env.VITE_GOOGLE_CLIENT_ID;

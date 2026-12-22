@@ -58,6 +58,7 @@ export interface IProgram {
   department: string;
   degreeLevel: string;
   description: string;
+  adminEmail?: string;
   maxCreditsPerSemester: number;
   revision: number;
   createdBy: Types.ObjectId;
@@ -79,6 +80,7 @@ const ProgramSchema = new Schema<IProgram>(
     department: { type: String, required: true, trim: true },
     degreeLevel: { type: String, default: 'Undergraduate', trim: true },
     description: { type: String, default: '', trim: true },
+    adminEmail: { type: String, default: '', lowercase: true, trim: true },
     maxCreditsPerSemester: { type: Number, default: 21, min: 6, max: 36 },
     revision: { type: Number, default: 1, min: 1 },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
@@ -99,6 +101,7 @@ const CourseSubSchema = new Schema<CourseNode>(
     },
     department: { type: String, required: true, trim: true },
     description: { type: String, default: '', trim: true },
+    imageUrl: { type: String, default: '', trim: true },
   },
   { _id: false }
 );

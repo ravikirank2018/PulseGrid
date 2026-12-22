@@ -33,7 +33,6 @@ const ROLE_PROFILES: Array<{
   label: string;
   heading: string;
   summary: string;
-  defaultEmail: string;
   capabilities: string[];
 }> = [
   {
@@ -41,12 +40,11 @@ const ROLE_PROFILES: Array<{
     label: 'Author',
     heading: 'Course Author',
     summary:
-      'Create working drafts, edit courses and prerequisites, simulate removals, and submit change proposals.',
-    defaultEmail: 'author@curriculumos.edu',
+      'Manage courses, attach syllabus visuals, analyze prerequisite impact, and submit curriculum change proposals.',
     capabilities: [
-      'Edit draft snapshots and prerequisite links',
-      'Run downstream course-removal impact simulations',
-      'Submit proposals for committee review',
+      'Create and update course records and prerequisite links',
+      'Simulate downstream impact before removing any course',
+      'Submit structured proposals for academic review',
     ],
   },
   {
@@ -54,12 +52,11 @@ const ROLE_PROFILES: Array<{
     label: 'Reviewer',
     heading: 'Curriculum Reviewer',
     summary:
-      'Audit structural changes, verify SHA-256 snapshot hashes, and approve or reject submitted proposals.',
-    defaultEmail: 'reviewer@curriculumos.edu',
+      'Evaluate proposed changes, separate pre-existing warnings from new errors, and approve official program baselines.',
     capabilities: [
-      'Inspect introduced vs. pre-existing violations',
-      'Approve clean proposals to mint immutable snapshots',
-      'Reject proposals with recorded review rationale',
+      'Audit structural changes across curriculum editions',
+      'Verify integrity of approved program snapshots',
+      'Approve or reject proposals with documented rationale',
     ],
   },
   {
@@ -67,12 +64,11 @@ const ROLE_PROFILES: Array<{
     label: 'Admin',
     heading: 'Program Administrator',
     summary:
-      'Manage user roles, oversee degree programs, audit logs, and govern override approvals when required.',
-    defaultEmail: 'admin@curriculumos.edu',
+      'Administer institutional access roles, manage degree programs, and oversee the permanent governance audit log.',
     capabilities: [
-      'Manage Author, Reviewer, and Admin permissions',
-      'Oversee all programs, snapshots, and audit entries',
-      'Approve documented emergency overrides',
+      'Assign Author, Reviewer, and Admin permissions',
+      'Create degree programs and configure credit limits',
+      'Review complete activity logs and override policies',
     ],
   },
 ];
@@ -85,13 +81,14 @@ export function AuthScreen({
   const [selectedRole, setSelectedRole] = useState<UserRole>('AUTHOR');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('author@curriculumos.edu');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [googleNotice, setGoogleNotice] = useState<string | null>(null);
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [adminContactEmail, setAdminContactEmail] = useState<string | null>(null);
   const [googleReady, setGoogleReady] = useState(false);
   const googleButtonRef = useRef<HTMLDivElement | null>(null);
 
@@ -108,13 +105,18 @@ export function AuthScreen({
           cfg.googleClientId ||
           (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ||
           null;
-        if (cfg.googleEnabled && resolvedId) {
-          setGoogleClientId(resolvedId);
-        } else {
-          setGoogleClientId(null);
-        }
+        setGoogleClientId(cfg.googleEnabled && resolvedId ? resolvedId : null);
+
+        const resolvedAdmin =
+          cfg.adminContactEmail ||
+          (import.meta.env.VITE_ADMIN_CONTACT_EMAIL as string | undefined)?.trim() ||
+          null;
+        setAdminContactEmail(resolvedAdmin);
       } catch {
-        if (active) setGoogleClientId(null);
+        if (active) {
+          setGoogleClientId(null);
+          setAdminContactEmail(null);
+        }
       }
     })();
     return () => {
@@ -151,7 +153,10 @@ export function AuthScreen({
       window.google.accounts.id.renderButton(googleButtonRef.current, {
         theme: 'outline',
         size: 'large',
-        width: Math.min(368, Math.max(240, googleButtonRef.current.clientWidth || 340)),
+        width: Math.min(
+          368,
+          Math.max(240, googleButtonRef.current.clientWidth || 340)
+        ),
         text: 'continue_with',
         shape: 'rectangular',
       });
@@ -177,7 +182,7 @@ export function AuthScreen({
     script.onload = initGoogleButton;
     script.onerror = () => {
       setGoogleNotice(
-        'Could not load Google Sign-In script. Check your internet connection or disable script blockers, or sign in with email.'
+        'Google Sign-In could not be loaded. Check your connection or sign in with your institutional email.'
       );
     };
     document.head.appendChild(script);
@@ -187,10 +192,6 @@ export function AuthScreen({
     setSelectedRole(role);
     setError(null);
     setGoogleNotice(null);
-    if (mode === 'login') {
-      const next = ROLE_PROFILES.find((r) => r.role === role);
-      if (next) setEmail(next.defaultEmail);
-    }
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -208,25 +209,21 @@ export function AuthScreen({
       setError(
         err instanceof ApiClientError
           ? err.message
-          : 'Unable to reach the authentication server.'
+          : 'Unable to reach the authentication service.'
       );
     } finally {
       setSubmitting(false);
     }
   }
 
-  const dbLabel =
-    dbMode === 'atlas'
-      ? 'MongoDB Atlas connected'
-      : dbMode === 'in-memory'
-        ? 'Local in-memory DB'
-        : dbConnected
-          ? 'MongoDB connected'
-          : 'Checking database…';
+  const serviceStatus = dbConnected
+    ? dbMode === 'atlas'
+      ? 'System operational'
+      : 'Service connected'
+    : 'Connecting…';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Minimal top bar — clean wordmark, no cluttered logos */}
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
         <span className="text-sm font-bold tracking-[0.14em] text-slate-900">
           CURRICULUM OS
@@ -237,34 +234,34 @@ export function AuthScreen({
               dbConnected ? 'bg-emerald-500' : 'bg-amber-400'
             }`}
           />
-          {dbLabel}
+          {serviceStatus}
         </span>
       </header>
 
       <main className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-6 pb-16 pt-4 lg:grid-cols-12 lg:pt-10">
-        {/* Left column: Role-tailored plain-English context */}
+        {/* Role-specific overview */}
         <section className="space-y-6 lg:col-span-6">
           <div className="space-y-3">
             <p className="text-xs font-semibold uppercase tracking-widest text-indigo-600">
               {mode === 'login'
                 ? `${profile.label} Workspace`
-                : 'New Author Account'}
+                : 'Institutional Registration'}
             </p>
             <h1 className="text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">
               {mode === 'login'
                 ? `Sign in as ${profile.heading}`
-                : 'Manage degree curricula with confidence'}
+                : 'Academic curriculum governance, simplified'}
             </h1>
             <p className="max-w-lg text-[15px] leading-relaxed text-slate-600">
               {mode === 'login'
                 ? profile.summary
-                : 'Create an account to draft curriculum changes, inspect prerequisite dependencies, and collaborate with academic reviewers.'}
+                : 'Register your institutional account to draft curriculum updates, map prerequisite dependencies, and collaborate with academic reviewers.'}
             </p>
           </div>
 
           <div className="max-w-md border-t border-slate-200 pt-5">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              What you can do here
+              Workspace capabilities
             </p>
             <ul className="mt-3 space-y-2.5 text-sm text-slate-700">
               {profile.capabilities.map((cap) => (
@@ -276,16 +273,23 @@ export function AuthScreen({
             </ul>
           </div>
 
-          <p className="text-xs text-slate-500">
-            Access permissions are verified on the server from your account
-            record in MongoDB Atlas.
-          </p>
+          {adminContactEmail && (
+            <p className="text-xs text-slate-500">
+              Need an account or role change? Contact{' '}
+              <a
+                href={`mailto:${adminContactEmail}`}
+                className="font-medium text-indigo-600 hover:underline"
+              >
+                {adminContactEmail}
+              </a>
+              .
+            </p>
+          )}
         </section>
 
-        {/* Right column: Clean focused sign-in card */}
+        {/* Sign-in card */}
         <section className="lg:col-span-6">
           <div className="mx-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-            {/* Role-specific selector */}
             <div className="mb-6">
               <span className="block text-[11px] font-medium uppercase tracking-wider text-slate-500">
                 Select your role
@@ -321,8 +325,6 @@ export function AuthScreen({
                   setMode(mode === 'login' ? 'register' : 'login');
                   setError(null);
                   setGoogleNotice(null);
-                  if (mode === 'login') setEmail('');
-                  else setEmail(profile.defaultEmail);
                 }}
                 className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
               >
@@ -344,7 +346,6 @@ export function AuthScreen({
               </div>
             )}
 
-            {/* Google Sign-In */}
             <div className="mt-5">
               {googleClientId ? (
                 <div className="flex flex-col items-center">
@@ -365,7 +366,7 @@ export function AuthScreen({
                   type="button"
                   onClick={() =>
                     setGoogleNotice(
-                      'Google Sign-In is ready to activate: add GOOGLE_CLIENT_ID and VITE_GOOGLE_CLIENT_ID in .env (from Google Cloud Console -> OAuth 2.0 Web Client ID) and restart the server.'
+                      'Google Sign-In is currently disabled for this workspace. Please sign in with your institutional email and password.'
                     )
                   }
                   className="inline-flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 transition hover:bg-slate-50"
@@ -414,7 +415,7 @@ export function AuthScreen({
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Dr. Ada Lovelace"
+                    placeholder="Enter your full name"
                     className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none ring-indigo-500/20 focus:border-indigo-600 focus:ring-4"
                   />
                 </div>
@@ -429,7 +430,7 @@ export function AuthScreen({
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@university.edu"
+                  placeholder="name@institution.edu"
                   className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none ring-indigo-500/20 focus:border-indigo-600 focus:ring-4"
                 />
               </div>
@@ -476,20 +477,9 @@ export function AuthScreen({
                   ? 'Signing in…'
                   : mode === 'login'
                     ? `Sign in as ${profile.label}`
-                    : 'Create Author Account'}
+                    : 'Create Account'}
               </button>
             </form>
-
-            {mode === 'login' && (
-              <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-500">
-                Seeded demo credentials for{' '}
-                <span className="font-mono text-slate-700">
-                  {profile.defaultEmail}
-                </span>{' '}
-                are stored in your local <code className="font-mono">.env</code>{' '}
-                file.
-              </p>
-            )}
           </div>
         </section>
       </main>

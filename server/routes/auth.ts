@@ -33,6 +33,7 @@ authRouter.get('/config', (_req, res) => {
   res.json({
     googleEnabled: Boolean(config.googleClientId),
     googleClientId: config.googleClientId || null,
+    adminContactEmail: config.adminContactEmail || null,
   });
 });
 

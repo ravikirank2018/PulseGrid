@@ -52,6 +52,7 @@ export function ProposalsView({
   const [courseCategory, setCourseCategory] =
     useState<CourseNode['category']>('ELECTIVE');
   const [courseDept, setCourseDept] = useState('Computer Science');
+  const [courseImageUrl, setCourseImageUrl] = useState('');
   const [prereqCode, setPrereqCode] = useState('');
   const [targetCode, setTargetCode] = useState('');
   const [creating, setCreating] = useState(false);
@@ -83,6 +84,7 @@ export function ProposalsView({
             semester: Number(courseSemester),
             category: courseCategory,
             department: courseDept.trim(),
+            imageUrl: courseImageUrl.trim(),
           },
         },
       ];
@@ -121,6 +123,7 @@ export function ProposalsView({
       setRationale('');
       setCourseCode('');
       setCourseTitle('');
+      setCourseImageUrl('');
       setPrereqCode('');
       setTargetCode('');
       onRefresh();
@@ -370,6 +373,18 @@ export function ProposalsView({
                     required
                     value={courseDept}
                     onChange={(e) => setCourseDept(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Course Image URL (optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={courseImageUrl}
+                    onChange={(e) => setCourseImageUrl(e.target.value)}
+                    placeholder="https://example.edu/images/course.jpg"
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>

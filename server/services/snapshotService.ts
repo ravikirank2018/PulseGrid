@@ -86,6 +86,7 @@ export function serializeSnapshotDetail(
       category: c.category,
       department: c.department,
       description: c.description ?? '',
+      imageUrl: c.imageUrl ?? '',
     })),
     edges: snap.edges.map((e) => ({
       prerequisiteCode: e.prerequisiteCode,

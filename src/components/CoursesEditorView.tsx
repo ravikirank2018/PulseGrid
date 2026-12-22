@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Lock,
   Plus,
@@ -6,6 +6,8 @@ import {
   Save,
   AlertTriangle,
   RefreshCw,
+  ImagePlus,
+  X,
 } from 'lucide-react';
 import type {
   CourseNode,
@@ -20,6 +22,25 @@ interface CoursesEditorViewProps {
   onCreateDraftFromSnapshot: () => void;
   onReloadSnapshot: () => void;
   onToast: (tone: 'success' | 'error' | 'warning', text: string) => void;
+}
+
+const MAX_IMAGE_BYTES = 250 * 1024;
+
+function readImageAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+      reject(new Error('Please select a PNG, JPG, WEBP, or GIF image.'));
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      reject(new Error('Image must be 250 KB or smaller (or paste an image URL).'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('Could not read the selected image.'));
+    reader.readAsDataURL(file);
+  });
 }
 
 export function CoursesEditorView({
@@ -39,12 +60,15 @@ export function CoursesEditorView({
     category: 'CORE',
     department: 'Computer Science',
     description: '',
+    imageUrl: '',
   });
   const [newEdge, setNewEdge] = useState<DependencyEdge>({
     prerequisiteCode: '',
     courseCode: '',
     type: 'PREREQUISITE',
   });
+  const [editingImageCourse, setEditingImageCourse] = useState<CourseNode | null>(null);
+  const [editImageValue, setEditImageValue] = useState('');
   const [saving, setSaving] = useState(false);
   const [conflictDetected, setConflictDetected] = useState(false);
   const [search, setSearch] = useState('');
@@ -77,16 +101,67 @@ export function CoursesEditorView({
     }
   }
 
+  async function handleNewCourseImageFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await readImageAsDataUrl(file);
+      setNewCourse((p) => ({ ...p, imageUrl: dataUrl }));
+    } catch (err) {
+      onToast('warning', err instanceof Error ? err.message : 'Invalid image.');
+    } finally {
+      e.target.value = '';
+    }
+  }
+
+  async function handleModalImageFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await readImageAsDataUrl(file);
+      setEditImageValue(dataUrl);
+    } catch (err) {
+      onToast('warning', err instanceof Error ? err.message : 'Invalid image.');
+    } finally {
+      e.target.value = '';
+    }
+  }
+
+  async function handleSaveCourseImage(e: FormEvent) {
+    e.preventDefault();
+    if (!editingImageCourse) return;
+    const nextCourses = snapshot.courses.map((c) =>
+      c.code === editingImageCourse.code
+        ? { ...c, imageUrl: editImageValue.trim() }
+        : c
+    );
+    await saveChanges(
+      nextCourses,
+      snapshot.edges,
+      editImageValue.trim()
+        ? `Updated image for ${editingImageCourse.code}.`
+        : `Removed image for ${editingImageCourse.code}.`
+    );
+    setEditingImageCourse(null);
+    setEditImageValue('');
+  }
+
   async function handleAddCourse(e: FormEvent) {
     e.preventDefault();
     const code = newCourse.code.trim().toUpperCase();
     if (snapshot.courses.some((c) => c.code === code)) {
-      onToast('warning', `Course ${code} already exists in this snapshot.`);
+      onToast('warning', `Course ${code} already exists in this edition.`);
       return;
     }
     const nextCourses = [...snapshot.courses, { ...newCourse, code }];
     await saveChanges(nextCourses, snapshot.edges, `Added course ${code}.`);
-    setNewCourse((prev) => ({ ...prev, code: '', title: '', description: '' }));
+    setNewCourse((prev) => ({
+      ...prev,
+      code: '',
+      title: '',
+      description: '',
+      imageUrl: '',
+    }));
   }
 
   async function handleRemoveCourse(code: string) {
@@ -97,7 +172,7 @@ export function CoursesEditorView({
     await saveChanges(
       nextCourses,
       nextEdges,
-      `Removed ${code} and its incident edges from draft.`
+      `Removed ${code} and its incident links.`
     );
   }
 
@@ -111,7 +186,7 @@ export function CoursesEditorView({
         edge.type === newEdge.type
     );
     if (exists) {
-      onToast('warning', 'That dependency edge already exists.');
+      onToast('warning', 'That dependency link already exists.');
       return;
     }
     await saveChanges(
@@ -157,9 +232,9 @@ export function CoursesEditorView({
           <div className="flex items-center gap-2">
             <Lock className="h-4 w-4 text-emerald-700" />
             <span>
-              <strong>Immutable Snapshot:</strong> v{snapshot.versionNumber} is{' '}
-              {snapshot.status} and protected at both API and database layers.
-              Clone it to a new working draft to edit.
+              <strong>Approved &amp; Locked:</strong> This curriculum edition is
+              permanent and read-only. Create an editable draft copy to make
+              updates.
             </span>
           </div>
           <button
@@ -167,7 +242,7 @@ export function CoursesEditorView({
             onClick={onCreateDraftFromSnapshot}
             className="rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
           >
-            Create Working Draft
+            Create Editable Copy
           </button>
         </div>
       )}
@@ -177,8 +252,8 @@ export function CoursesEditorView({
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-amber-600" />
             <span>
-              <strong>Concurrent modification detected:</strong> someone else
-              updated this draft snapshot. Reload to fetch the latest revision.
+              <strong>Concurrent update detected:</strong> another user saved
+              changes to this curriculum. Reload to get the latest state.
             </span>
           </div>
           <button
@@ -190,7 +265,7 @@ export function CoursesEditorView({
             className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Reload Draft
+            Reload
           </button>
         </div>
       )}
@@ -200,18 +275,13 @@ export function CoursesEditorView({
           {/* Add Course Form */}
           <form
             onSubmit={handleAddCourse}
-            className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
+            className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                <Plus className="h-4 w-4 text-indigo-600" />
-                Add Course to Draft v{snapshot.versionNumber}
-              </h3>
-              <span className="font-mono text-[10px] text-slate-400">
-                rev {snapshot.revision}
-              </span>
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+              <Plus className="h-4 w-4 text-indigo-600" />
+              Add Course
+            </h3>
+            <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
               <label className="block">
                 <span className="mb-1 block text-[11px] font-medium text-slate-600">
                   Course Code
@@ -306,79 +376,151 @@ export function CoursesEditorView({
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
                 />
               </label>
+
+              {/* Optional Course Image */}
+              <div className="col-span-2">
+                <span className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Course Image (optional — URL or upload up to 250 KB)
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="https://example.edu/images/course.jpg"
+                    value={
+                      newCourse.imageUrl?.startsWith('data:')
+                        ? '(Uploaded image ready)'
+                        : newCourse.imageUrl ?? ''
+                    }
+                    readOnly={Boolean(newCourse.imageUrl?.startsWith('data:'))}
+                    onChange={(e) =>
+                      setNewCourse((p) => ({ ...p, imageUrl: e.target.value }))
+                    }
+                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5"
+                  />
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-100">
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    Upload
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      onChange={handleNewCourseImageFile}
+                      className="hidden"
+                    />
+                  </label>
+                  {newCourse.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewCourse((p) => ({ ...p, imageUrl: '' }))
+                      }
+                      className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100"
+                      title="Remove image"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                {newCourse.imageUrl && (
+                  <img
+                    src={newCourse.imageUrl}
+                    alt="Course preview"
+                    className="mt-2 h-16 w-28 rounded-lg border border-slate-200 object-cover"
+                  />
+                )}
+              </div>
             </div>
             <button
               type="submit"
               disabled={saving}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               {saving ? 'Saving…' : 'Add Course'}
             </button>
           </form>
 
-          {/* Add Dependency Edge Form */}
+          {/* Add Dependency Link Form */}
           <form
             onSubmit={handleAddEdge}
-            className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
+            className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
           >
-            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-              <Plus className="h-4 w-4 text-sky-600" />
-              Add Dependency Edge
-            </h3>
-            <p className="mt-1 text-[11px] text-slate-500">
-              Adding an edge that creates a cycle or violates semester order is
-              immediately flagged by the graph engine.
-            </p>
-            <div className="mt-3 grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
-              <select
-                required
-                value={newEdge.prerequisiteCode}
-                onChange={(e) =>
-                  setNewEdge((p) => ({ ...p, prerequisiteCode: e.target.value }))
-                }
-                className="rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono"
-              >
-                <option value="">Prerequisite…</option>
-                {snapshot.courses.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} (S{c.semester})
-                  </option>
-                ))}
-              </select>
-              <select
-                required
-                value={newEdge.courseCode}
-                onChange={(e) =>
-                  setNewEdge((p) => ({ ...p, courseCode: e.target.value }))
-                }
-                className="rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono"
-              >
-                <option value="">Dependent…</option>
-                {snapshot.courses.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} (S{c.semester})
-                  </option>
-                ))}
-              </select>
-              <select
-                value={newEdge.type}
-                onChange={(e) =>
-                  setNewEdge((p) => ({
-                    ...p,
-                    type: e.target.value as DependencyEdge['type'],
-                  }))
-                }
-                className="rounded-lg border border-slate-300 px-2.5 py-1.5"
-              >
-                <option value="PREREQUISITE">PREREQUISITE</option>
-                <option value="COREQUISITE">COREQUISITE</option>
-              </select>
+            <div>
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                <Plus className="h-4 w-4 text-sky-600" />
+                Add Prerequisite Link
+              </h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Define which course must be completed before another. Cycles and
+                semester-order conflicts are detected automatically.
+              </p>
+              <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Prerequisite
+                  </span>
+                  <select
+                    required
+                    value={newEdge.prerequisiteCode}
+                    onChange={(e) =>
+                      setNewEdge((p) => ({
+                        ...p,
+                        prerequisiteCode: e.target.value,
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono"
+                  >
+                    <option value="">Select…</option>
+                    {snapshot.courses.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} (S{c.semester})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Dependent Course
+                  </span>
+                  <select
+                    required
+                    value={newEdge.courseCode}
+                    onChange={(e) =>
+                      setNewEdge((p) => ({ ...p, courseCode: e.target.value }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono"
+                  >
+                    <option value="">Select…</option>
+                    {snapshot.courses.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} (S{c.semester})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Relationship
+                  </span>
+                  <select
+                    value={newEdge.type}
+                    onChange={(e) =>
+                      setNewEdge((p) => ({
+                        ...p,
+                        type: e.target.value as DependencyEdge['type'],
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                  >
+                    <option value="PREREQUISITE">PREREQUISITE</option>
+                    <option value="COREQUISITE">COREQUISITE</option>
+                  </select>
+                </label>
+              </div>
             </div>
             <button
               type="submit"
               disabled={saving || snapshot.courses.length === 0}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="mt-4 inline-flex w-fit items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               {saving ? 'Saving…' : 'Link Courses'}
@@ -405,45 +547,78 @@ export function CoursesEditorView({
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] uppercase tracking-wide text-slate-500">
-                <th className="px-4 py-2">Code</th>
-                <th className="px-4 py-2">Title</th>
-                <th className="px-4 py-2">Semester</th>
-                <th className="px-4 py-2">Credits</th>
-                <th className="px-4 py-2">Category</th>
-                <th className="px-4 py-2">Department</th>
-                {!isLocked && <th className="px-4 py-2 text-right">Remove</th>}
+                <th className="px-4 py-2.5">Course</th>
+                <th className="px-4 py-2.5">Semester</th>
+                <th className="px-4 py-2.5">Credits</th>
+                <th className="px-4 py-2.5">Category</th>
+                <th className="px-4 py-2.5">Department</th>
+                {!isLocked && (
+                  <th className="px-4 py-2.5 text-right">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredCourses.map((c) => (
                 <tr key={c.code} className="hover:bg-slate-50/60">
-                  <td className="px-4 py-2 font-mono font-semibold text-slate-900">
-                    {c.code}
+                  <td className="px-4 py-2.5">
+                    <div className="flex items-center gap-3">
+                      {c.imageUrl ? (
+                        <img
+                          src={c.imageUrl}
+                          alt={c.title}
+                          className="h-9 w-12 shrink-0 rounded-md border border-slate-200 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-9 w-12 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-slate-100 font-mono text-[10px] font-semibold text-slate-500">
+                          {c.code.slice(0, 4)}
+                        </div>
+                      )}
+                      <div>
+                        <div className="font-mono text-xs font-semibold text-slate-900">
+                          {c.code}
+                        </div>
+                        <div className="text-slate-700">{c.title}</div>
+                      </div>
+                    </div>
                   </td>
-                  <td className="px-4 py-2 text-slate-800">{c.title}</td>
-                  <td className="px-4 py-2 font-mono text-slate-600">
+                  <td className="px-4 py-2.5 font-mono text-slate-600">
                     S{c.semester}
                   </td>
-                  <td className="px-4 py-2 font-mono text-slate-600">
+                  <td className="px-4 py-2.5 font-mono text-slate-600">
                     {c.credits}
                   </td>
-                  <td className="px-4 py-2">
+                  <td className="px-4 py-2.5">
                     <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                       {c.category}
                     </span>
                   </td>
-                  <td className="px-4 py-2 text-slate-600">{c.department}</td>
+                  <td className="px-4 py-2.5 text-slate-600">{c.department}</td>
                   {!isLocked && (
-                    <td className="px-4 py-2 text-right">
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void handleRemoveCourse(c.code)}
-                        className="rounded p-1 text-rose-600 hover:bg-rose-50 disabled:opacity-40"
-                        title={`Remove ${c.code}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                    <td className="px-4 py-2.5 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => {
+                            setEditingImageCourse(c);
+                            setEditImageValue(c.imageUrl ?? '');
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                          title={`Set image for ${c.code}`}
+                        >
+                          <ImagePlus className="h-3 w-3" />
+                          Image
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleRemoveCourse(c.code)}
+                          className="rounded p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                          title={`Remove ${c.code}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -451,7 +626,7 @@ export function CoursesEditorView({
               {filteredCourses.length === 0 && (
                 <tr>
                   <td
-                    colSpan={isLocked ? 6 : 7}
+                    colSpan={isLocked ? 5 : 6}
                     className="px-4 py-8 text-center text-slate-400"
                   >
                     No courses match your search.
@@ -467,7 +642,7 @@ export function CoursesEditorView({
       <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="border-b border-slate-200 px-4 py-3">
           <h3 className="text-sm font-semibold text-slate-900">
-            Dependency Edges ({snapshot.edges.length})
+            Prerequisite Links ({snapshot.edges.length})
           </h3>
         </div>
         <div className="overflow-x-auto">
@@ -501,7 +676,7 @@ export function CoursesEditorView({
                         disabled={saving}
                         onClick={() => void handleRemoveEdge(edge)}
                         className="rounded p-1 text-rose-600 hover:bg-rose-50 disabled:opacity-40"
-                        title="Remove dependency edge"
+                        title="Remove prerequisite link"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -515,7 +690,7 @@ export function CoursesEditorView({
                     colSpan={isLocked ? 3 : 4}
                     className="px-4 py-8 text-center text-slate-400"
                   >
-                    No dependency edges defined yet.
+                    No prerequisite links defined yet.
                   </td>
                 </tr>
               )}
@@ -523,6 +698,95 @@ export function CoursesEditorView({
           </table>
         </div>
       </div>
+
+      {/* Edit Course Image Modal */}
+      {editingImageCourse && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form
+            onSubmit={handleSaveCourseImage}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                Course Image — {editingImageCourse.code}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingImageCourse(null)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              {editingImageCourse.title}
+            </p>
+            <div className="mt-4 space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-medium text-slate-700">
+                  Image URL
+                </label>
+                <input
+                  type="text"
+                  placeholder="https://example.edu/images/course.jpg"
+                  value={
+                    editImageValue.startsWith('data:')
+                      ? '(Uploaded image ready)'
+                      : editImageValue
+                  }
+                  readOnly={editImageValue.startsWith('data:')}
+                  onChange={(e) => setEditImageValue(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100">
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  Upload PNG / JPG / WEBP (max 250 KB)
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    onChange={handleModalImageFile}
+                    className="hidden"
+                  />
+                </label>
+                {editImageValue && (
+                  <button
+                    type="button"
+                    onClick={() => setEditImageValue('')}
+                    className="text-xs font-medium text-rose-600 hover:underline"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              {editImageValue && (
+                <img
+                  src={editImageValue}
+                  alt="Preview"
+                  className="h-36 w-full rounded-xl border border-slate-200 object-cover"
+                />
+              )}
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingImageCourse(null)}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {saving ? 'Saving…' : 'Save Image'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

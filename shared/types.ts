@@ -30,6 +30,7 @@ export interface CourseNode {
   category: 'CORE' | 'ELECTIVE' | 'FOUNDATION' | 'CAPSTONE';
   department: string;
   description?: string;
+  imageUrl?: string;
 }
 
 export interface DependencyEdge {

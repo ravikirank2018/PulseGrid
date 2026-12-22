@@ -21,6 +21,7 @@ export interface AuthUser {
 export interface AuthConfigDTO {
   googleEnabled: boolean;
   googleClientId: string | null;
+  adminContactEmail: string | null;
 }
 
 export interface ProgramDTO {
@@ -30,6 +31,7 @@ export interface ProgramDTO {
   department: string;
   degreeLevel: string;
   description: string;
+  adminEmail?: string;
   maxCreditsPerSemester: number;
   revision: number;
   snapshotCount: number;
@@ -228,6 +230,7 @@ export const api = {
     department: string;
     degreeLevel: string;
     description: string;
+    adminEmail?: string;
     maxCreditsPerSemester: number;
   }) =>
     request<{ program: ProgramDTO; initialSnapshotId: string }>('/programs', {

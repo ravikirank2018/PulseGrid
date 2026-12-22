@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+const SafeImageUrlSchema = z
+  .string()
+  .trim()
+  .max(400_000, 'Image data or URL is too large (max ~250 KB uploaded image)')
+  .refine(
+    (val) =>
+      val === '' ||
+      /^https?:\/\/\S+$/i.test(val) ||
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val),
+    'Image must be a valid http(s) URL or PNG/JPEG/WEBP/GIF image upload'
+  );
+
 export const CourseSchema = z.object({
   code: z
     .string()
@@ -13,6 +25,7 @@ export const CourseSchema = z.object({
   category: z.enum(['CORE', 'ELECTIVE', 'FOUNDATION', 'CAPSTONE']),
   department: z.string().trim().min(2).max(80),
   description: z.string().trim().max(500).optional(),
+  imageUrl: SafeImageUrlSchema.optional(),
 });
 
 export const EdgeSchema = z.object({
@@ -68,6 +81,13 @@ export const CreateProgramSchema = z.object({
   department: z.string().trim().min(2).max(80),
   degreeLevel: z.string().trim().min(2).max(60).default('Undergraduate'),
   description: z.string().trim().max(500).default(''),
+  adminEmail: z
+    .string()
+    .trim()
+    .email('Admin email must be a valid email address')
+    .or(z.literal(''))
+    .optional()
+    .default(''),
   maxCreditsPerSemester: z.number().int().min(6).max(36).default(21),
 });
 

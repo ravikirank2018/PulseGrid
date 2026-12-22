@@ -34,6 +34,7 @@ export function normalizeGraph(input: CurriculumGraphInput): {
       title: c.title.trim(),
       department: c.department.trim(),
       description: c.description?.trim() ?? '',
+      imageUrl: c.imageUrl?.trim() ?? '',
     });
   }
 
@@ -77,6 +78,7 @@ export function canonicalizeCurriculum(input: CurriculumGraphInput): string {
       credits: c.credits,
       department: c.department,
       description: c.description ?? '',
+      imageUrl: c.imageUrl ?? '',
       semester: c.semester,
       title: c.title,
     })),
@@ -902,6 +904,7 @@ export function applyOperations(
           title: op.course.title.trim(),
           department: op.course.department.trim(),
           description: op.course.description?.trim() ?? '',
+          imageUrl: op.course.imageUrl?.trim() ?? '',
         });
         break;
       }
@@ -992,6 +995,9 @@ export function diffCurricula(
       if (base.department !== prop.department) changedFields.push('department');
       if ((base.description ?? '') !== (prop.description ?? '')) {
         changedFields.push('description');
+      }
+      if ((base.imageUrl ?? '') !== (prop.imageUrl ?? '')) {
+        changedFields.push('imageUrl');
       }
       if (changedFields.length > 0) {
         modifiedCourses.push({ code, before: base, after: prop, changedFields });

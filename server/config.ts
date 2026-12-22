@@ -14,6 +14,7 @@ export interface AppConfig {
   sessionTtlHours: number;
   cookieSecure: boolean;
   googleClientId: string;
+  adminContactEmail: string;
 }
 
 export function isPlaceholderMongoUri(uri: string): boolean {
@@ -55,6 +56,11 @@ export function loadConfig(): AppConfig {
     process.env.VITE_GOOGLE_CLIENT_ID ??
     ''
   ).trim();
+  const adminContactEmail = (
+    process.env.ADMIN_CONTACT_EMAIL ??
+    process.env.VITE_ADMIN_CONTACT_EMAIL ??
+    ''
+  ).trim();
 
   const resolvedJwtSecret = isPlaceholderJwtSecret(jwtSecret)
     ? nodeEnv === 'production'
@@ -83,5 +89,6 @@ export function loadConfig(): AppConfig {
         : 24,
     cookieSecure,
     googleClientId,
+    adminContactEmail,
   };
 }
