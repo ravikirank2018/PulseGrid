@@ -529,26 +529,6 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {snapshots.length > 0 && (
-              <select
-                value={selectedSnapshotId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setSelectedSnapshotId(id);
-                  setSelectedCourse(null);
-                  void loadSnapshotDetail(id);
-                }}
-                aria-label="Select snapshot version"
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
-              >
-                {snapshots.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    v{s.versionNumber} ({s.status}) — {s.label}
-                  </option>
-                ))}
-              </select>
-            )}
-
             {activeSnapshot && (
               <button
                 type="button"

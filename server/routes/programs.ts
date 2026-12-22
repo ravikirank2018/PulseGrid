@@ -129,7 +129,7 @@ programsRouter.post(
       const initialSnapshot = await CurriculumSnapshotModel.create({
         programId: program._id,
         versionNumber: 1,
-        label: 'Initial Working Draft',
+        label: 'Primary Curriculum',
         status: 'DRAFT',
         revision: 1,
         maxCreditsPerSemester: program.maxCreditsPerSemester,
