@@ -1031,3 +1031,82 @@ export function diffCurricula(
     violationDelta: diffViolations(baseViolations, propViolations),
   };
 }
+
+export interface GraduationPlanResult {
+  completedCourses: string[];
+  remainingSemesters: Array<{
+    termIndex: number;
+    courses: CourseNode[];
+    totalCredits: number;
+  }>;
+  unschedulable: string[];
+  totalRemainingCredits: number;
+  estimatedTermsToGraduate: number;
+}
+
+/**
+ * Computes the shortest remaining term-by-term graduation plan given already
+ * passed course codes, respecting prerequisites and max credits per term.
+ */
+export function computeGraduationPlan(
+  input: CurriculumGraphInput,
+  passedCodes: string[],
+  maxCreditsPerTerm = 18
+): GraduationPlanResult {
+  const { courses, edges } = normalizeGraph(input);
+  const courseMap = new Map(courses.map((c) => [c.code, c]));
+  const completed = new Set(
+    passedCodes.map(normalizeCourseCode).filter((c) => courseMap.has(c))
+  );
+  const { revAdj } = buildAdjacency(courses, edges);
+
+  const remaining = new Set(
+    courses.filter((c) => !completed.has(c.code)).map((c) => c.code)
+  );
+  const terms: GraduationPlanResult['remainingSemesters'] = [];
+
+  for (let termIdx = 1; termIdx <= 12 && remaining.size > 0; termIdx += 1) {
+    const ready = [...remaining]
+      .filter((code) => {
+        const prereqs = revAdj.get(code) ?? [];
+        return prereqs.every((p) => completed.has(p));
+      })
+      .map((code) => courseMap.get(code)!)
+      .sort((a, b) => a.semester - b.semester || b.credits - a.credits || a.code.localeCompare(b.code));
+
+    if (ready.length === 0) break;
+
+    const picked: CourseNode[] = [];
+    let credits = 0;
+    for (const c of ready) {
+      if (credits + c.credits <= maxCreditsPerTerm || picked.length === 0) {
+        picked.push(c);
+        credits += c.credits;
+      }
+    }
+
+    for (const c of picked) {
+      remaining.delete(c.code);
+      completed.add(c.code);
+    }
+
+    terms.push({
+      termIndex: termIdx,
+      courses: picked,
+      totalCredits: credits,
+    });
+  }
+
+  const unschedulable = [...remaining].sort();
+  const totalRemainingCredits = courses
+    .filter((c) => !passedCodes.map(normalizeCourseCode).includes(c.code))
+    .reduce((sum, c) => sum + c.credits, 0);
+
+  return {
+    completedCourses: passedCodes.map(normalizeCourseCode).filter((c) => courseMap.has(c)).sort(),
+    remainingSemesters: terms,
+    unschedulable,
+    totalRemainingCredits,
+    estimatedTermsToGraduate: terms.length,
+  };
+}

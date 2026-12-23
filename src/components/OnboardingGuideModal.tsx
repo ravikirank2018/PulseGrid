@@ -16,6 +16,11 @@ export interface GuideTargetTab {
     | 'courses'
     | 'faculty'
     | 'timetable'
+    | 'resequencer'
+    | 'roadmap'
+    | 'outcomes'
+    | 'careers'
+    | 'research'
     | 'impact'
     | 'proposals';
 }
@@ -82,15 +87,26 @@ const STEPS: Array<{
     icon: CalendarDays,
   },
   {
-    badge: 'STEP 4 · GOVERNANCE',
+    badge: 'STEP 4 · CAREERS & INNOVATION',
     badgeBg: '#bfdbfe',
-    title: 'Simulate impact & approve changes',
+    title: 'Placements, Hackathons, Startups & Higher Ed',
     description:
-      'Before removing any course, check every affected downstream subject under Impact. Submit formal updates under Proposals so reviewers can approve and lock editions.',
-    tip: 'Pre-existing warnings are always separated from newly introduced errors.',
-    ctaLabel: 'Open Impact',
-    tab: 'impact',
+      'Open Careers to track placement skill test scores, nearby hackathons, GSoC/LFX open-source fellowships, startup ideas with funding stages, and MS/GATE/MBA guides.',
+    tip: 'Ask the floating AI Assistant anytime for live placement averages, events, or study tracks.',
+    ctaLabel: 'Open Careers',
+    tab: 'careers',
     icon: GitBranch,
+  },
+  {
+    badge: 'STEP 5 · RESEARCH & EXAMS',
+    badgeBg: '#d8ccf8',
+    title: 'Research papers, Question Bank & Re-Sequencer',
+    description:
+      'Track IEEE/ACM publications and Bloom’s-tagged Question Bank exam papers under Research, use Re-Sequencer to drag courses across semesters, or share your public Student Roadmap link.',
+    tip: 'Press Ctrl+K from anywhere in the app to jump straight to any course, professor, or tool.',
+    ctaLabel: 'Open Research',
+    tab: 'research',
+    icon: Sparkles,
   },
 ];
 

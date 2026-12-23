@@ -11,7 +11,10 @@ import {
   X,
 } from 'lucide-react';
 import type { CourseNode, FacultyDTO, Weekday } from '@shared/types';
+import { DEFAULT_TIME_SLOTS } from '@shared/timetable';
 import { api, ApiClientError } from '../api/client';
+import { hubApi } from '../api/hubClient';
+import type { SubstituteCandidate } from '@shared/timetable';
 
 interface FacultyViewProps {
   programId: string;
@@ -37,6 +40,12 @@ export function FacultyView({
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<FacultyDTO | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const [subCourse, setSubCourse] = useState(courses[0]?.code ?? '');
+  const [subDay, setSubDay] = useState<Weekday>('MON');
+  const [subSlot, setSubSlot] = useState('S1');
+  const [substitutes, setSubstitutes] = useState<SubstituteCandidate[] | null>(null);
+  const [findingSub, setFindingSub] = useState(false);
 
   const [form, setForm] = useState({
     employeeId: '',
@@ -178,6 +187,24 @@ export function FacultyView({
         'error',
         err instanceof ApiClientError ? err.message : 'Failed to remove faculty.'
       );
+    }
+  }
+
+  async function runSubstituteFinder() {
+    if (!subCourse) return;
+    setFindingSub(true);
+    try {
+      const res = await hubApi.findSubstitutes({
+        programId,
+        courseCode: subCourse,
+        day: subDay,
+        slotId: subSlot,
+      });
+      setSubstitutes(res.candidates);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Substitute lookup failed.');
+    } finally {
+      setFindingSub(false);
     }
   }
 
@@ -390,6 +417,63 @@ export function FacultyView({
                 </div>
               );
             })}
+          </div>
+        )}
+      </div>
+
+      {/* Substitute Faculty Finder */}
+      <div className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-extrabold uppercase tracking-wide text-slate-900">
+              Substitute Faculty Finder
+            </h3>
+            <p className="text-xs text-slate-500">
+              When a professor is on leave, instantly rank best available substitutes by subject match and free timetable slots.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={findingSub || !subCourse}
+            onClick={() => void runSubstituteFinder()}
+            className="rounded-full bg-[#f8df72] px-4 py-2 text-xs font-bold text-slate-900 hover:bg-[#f5d54d] disabled:opacity-50"
+          >
+            {findingSub ? 'Checking…' : 'Find Best Substitute'}
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+          <select value={subCourse} onChange={(e) => setSubCourse(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 font-mono">
+            {courses.map((c) => (
+              <option key={c.code} value={c.code}>{c.code} — {c.title}</option>
+            ))}
+          </select>
+          <select value={subDay} onChange={(e) => setSubDay(e.target.value as Weekday)} className="rounded-xl border border-slate-300 px-3 py-2">
+            {ALL_DAYS.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+          <select value={subSlot} onChange={(e) => setSubSlot(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 font-mono">
+            {DEFAULT_TIME_SLOTS.map((s) => <option key={s.id} value={s.id}>{s.id} · {s.label}</option>)}
+          </select>
+        </div>
+
+        {substitutes && (
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {substitutes.slice(0, 6).map((c, idx) => (
+              <div
+                key={c.facultyId}
+                className={`rounded-2xl border p-3 text-xs ${
+                  idx === 0 && c.isFreeAtSlot
+                    ? 'border-emerald-300 bg-[#def2e6]'
+                    : 'border-slate-200 bg-[#f6f8fa]'
+                }`}
+              >
+                <div className="flex items-center justify-between font-bold text-slate-900">
+                  <span>{c.name}</span>
+                  <span className="font-mono text-[10px]">Score {c.score}</span>
+                </div>
+                <div className="mt-1 text-[11px] text-slate-600">{c.reasons.join(' · ')}</div>
+              </div>
+            ))}
           </div>
         )}
       </div>

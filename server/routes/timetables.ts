@@ -235,6 +235,98 @@ timetablesRouter.post(
   }
 );
 
+timetablesRouter.patch(
+  '/:id/swap',
+  requireRole('AUTHOR', 'REVIEWER', 'ADMIN'),
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const { fromDay, fromSlotId, toDay, toSlotId } = req.body as {
+        fromDay?: string;
+        fromSlotId?: string;
+        toDay?: string;
+        toSlotId?: string;
+      };
+      if (!fromDay || !fromSlotId || !toDay || !toSlotId) {
+        throw new AppError(400, 'INVALID_SWAP', 'fromDay, fromSlotId, toDay, and toSlotId are required.');
+      }
+
+      const tt = await TimetableModel.findById(req.params.id);
+      if (!tt) throw new AppError(404, 'TIMETABLE_NOT_FOUND', 'Timetable not found.');
+
+      const entries = [...(tt.entries ?? [])];
+      const fromIdx = entries.findIndex(
+        (e) => e.day === fromDay && e.slotId === fromSlotId
+      );
+      if (fromIdx === -1) {
+        throw new AppError(404, 'SLOT_EMPTY', 'No class found at source slot.');
+      }
+      const toIdx = entries.findIndex(
+        (e) => e.day === toDay && e.slotId === toSlotId
+      );
+
+      // Check cross-semester clash against latest other timetables.
+      const otherTts = await TimetableModel.find({
+        programId: tt.programId,
+        semester: { $ne: tt.semester },
+      })
+        .sort({ generatedAt: -1 })
+        .lean();
+      const seenSem = new Set<number>();
+      const otherEntries: TimetableDTO['entries'] = [];
+      for (const o of otherTts) {
+        if (seenSem.has(o.semester)) continue;
+        seenSem.add(o.semester);
+        otherEntries.push(...(o.entries ?? []));
+      }
+
+      const moving = entries[fromIdx];
+      const clash = otherEntries.find(
+        (e) =>
+          e.day === toDay &&
+          e.slotId === toSlotId &&
+          ((moving.facultyId && e.facultyId === moving.facultyId) ||
+            e.room === moving.room)
+      );
+      if (clash) {
+        throw new AppError(
+          409,
+          'SWAP_CLASH',
+          `Cannot move to ${toDay} ${toSlotId}: ${
+            clash.facultyId === moving.facultyId
+              ? `${moving.facultyName} is already teaching ${clash.courseCode}`
+              : `Room ${moving.room} is occupied by ${clash.courseCode}`
+          }.`
+        );
+      }
+
+      if (toIdx !== -1) {
+        const target = entries[toIdx];
+        entries[fromIdx] = { ...target, day: fromDay as TimetableDTO['days'][number], slotId: fromSlotId };
+        entries[toIdx] = { ...moving, day: toDay as TimetableDTO['days'][number], slotId: toSlotId };
+      } else {
+        entries[fromIdx] = { ...moving, day: toDay as TimetableDTO['days'][number], slotId: toSlotId };
+      }
+
+      tt.entries = entries;
+      tt.markModified('entries');
+      await tt.save();
+
+      await recordAudit({
+        actor: req.user!,
+        action: 'TIMETABLE_SWAPPED',
+        entityType: 'Timetable',
+        entityId: tt._id.toString(),
+        programId: tt.programId,
+        details: { course: moving.courseCode, from: `${fromDay}:${fromSlotId}`, to: `${toDay}:${toSlotId}` },
+      });
+
+      res.json({ timetable: serializeTimetable(tt.toObject()) });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 timetablesRouter.delete(
   '/:id',
   requireRole('AUTHOR', 'REVIEWER', 'ADMIN'),

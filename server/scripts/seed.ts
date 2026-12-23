@@ -7,8 +7,15 @@ import {
   ChangeProposalModel,
   CurriculumSnapshotModel,
   FacultyModel,
+  HackathonEventModel,
+  HigherEdPathModel,
   type IUser,
+  OutcomeMappingModel,
+  PlacementRecordModel,
   ProgramModel,
+  QuestionBankItemModel,
+  ResearchPaperModel,
+  StartupIdeaModel,
   TimetableModel,
   UserModel,
 } from '../models.js';
@@ -748,6 +755,73 @@ export async function runSeed(): Promise<{
     });
     accumulatedEntries.push(...gen.entries);
     timetablesCreated += 1;
+  }
+
+  // Seed extended Hub records for Greenfield Institute (idempotent).
+  if ((await PlacementRecordModel.countDocuments({ programId: gitProgram._id })) === 0) {
+    await PlacementRecordModel.insertMany([
+      { programId: gitProgram._id, studentName: 'Aarav Patel', rollNumber: 'GIT26CS01', batch: '2026', codingScore: 92, aptitudeScore: 86, communicationScore: 88, overallScore: 89, skills: ['DSA', 'React', 'Node.js', 'SQL'], targetRole: 'Software Engineer', company: 'Google', packageLpa: 28, status: 'PLACED' },
+      { programId: gitProgram._id, studentName: 'Diya Nair', rollNumber: 'GIT26CS02', batch: '2026', codingScore: 85, aptitudeScore: 90, communicationScore: 91, overallScore: 88, skills: ['Python', 'ML', 'SQL', 'Statistics'], targetRole: 'ML Engineer', company: 'Microsoft', packageLpa: 24, status: 'PLACED' },
+      { programId: gitProgram._id, studentName: 'Karthik Reddy', rollNumber: 'GIT26CS03', batch: '2026', codingScore: 78, aptitudeScore: 82, communicationScore: 76, overallScore: 79, skills: ['Java', 'Spring Boot', 'Docker'], targetRole: 'Backend Developer', company: 'Atlassian', packageLpa: 18, status: 'INTERVIEWING' },
+      { programId: gitProgram._id, studentName: 'Sneha Kulkarni', rollNumber: 'GIT26CS04', batch: '2026', codingScore: 81, aptitudeScore: 74, communicationScore: 84, overallScore: 80, skills: ['TypeScript', 'Cloud', 'DBMS'], targetRole: 'Full-Stack Engineer', company: 'Razorpay', packageLpa: 16, status: 'READY' },
+      { programId: gitProgram._id, studentName: 'Rohan Verma', rollNumber: 'GIT26CS05', batch: '2026', codingScore: 62, aptitudeScore: 70, communicationScore: 72, overallScore: 67, skills: ['C', 'HTML/CSS', 'Git'], targetRole: 'Frontend Intern', company: '', packageLpa: 0, status: 'PREPARING' },
+    ]);
+  }
+
+  if ((await HackathonEventModel.countDocuments({ programId: gitProgram._id })) === 0) {
+    await HackathonEventModel.insertMany([
+      { programId: gitProgram._id, title: 'Smart India Hackathon — Campus Round', organizer: 'Ministry of Education / GIT', type: 'HACKATHON', mode: 'IN_PERSON', location: 'GIT Innovation Hall', eventDate: '2027-01-18', deadline: '2027-01-08', theme: 'AI for Education & Civic Tech', prizePool: '₹1,00,000', url: 'https://www.sih.gov.in', skills: ['AI/ML', 'Full-Stack', 'IoT'], bookmarked: true },
+      { programId: gitProgram._id, title: 'Bengaluru Cloud & GenAI Hack', organizer: 'CloudNative India', type: 'HACKATHON', mode: 'HYBRID', location: 'Bengaluru / Remote', eventDate: '2027-02-06', deadline: '2027-01-25', theme: 'Developer Tools & Agentic AI', prizePool: '₹2,50,000', url: 'https://devpost.com', skills: ['TypeScript', 'Docker', 'LLM'], bookmarked: true },
+      { programId: gitProgram._id, title: 'Google Summer of Code (GSoC)', organizer: 'Google Open Source', type: 'OPEN_SOURCE', mode: 'ONLINE', location: 'Global Remote', eventDate: '2027-03-15', deadline: '2027-04-02', theme: 'Open Source Contributions', prizePool: 'Stipend USD 1,500–3,000', url: 'https://summerofcode.withgoogle.com', skills: ['Git', 'Python', 'C++', 'React'], bookmarked: true },
+      { programId: gitProgram._id, title: 'LFX Mentorship Program', organizer: 'Linux Foundation', type: 'OPEN_SOURCE', mode: 'ONLINE', location: 'Global Remote', eventDate: '2027-03-01', deadline: '2027-02-15', theme: 'Kubernetes, Security & Systems', prizePool: 'Paid Mentorship', url: 'https://lfx.linuxfoundation.org', skills: ['Linux', 'Go', 'OS'], bookmarked: false },
+    ]);
+  }
+
+  if ((await StartupIdeaModel.countDocuments({ programId: gitProgram._id })) === 0) {
+    await StartupIdeaModel.insertMany([
+      { programId: gitProgram._id, title: 'CampusGrid LabBooking AI', founder: 'Aarav Patel & Team', domain: 'EdTech SaaS', stage: 'PROTOTYPE', fundingTarget: '₹5L Seed Grant', fundingSource: 'DST NIDHI Prayas / College Incubator', summary: 'Smart lab scheduling and equipment utilization assistant for engineering colleges.', nextMilestone: 'Pilot with 3 campus labs' },
+      { programId: gitProgram._id, title: 'MediScan Rural Triage', founder: 'Diya Nair', domain: 'HealthTech AI', stage: 'INCUBATED', fundingTarget: '₹15L Pre-Seed', fundingSource: 'BIRAC BIG Grant / Angel Syndicate', summary: 'Offline-first mobile screening helper for rural primary health centers.', nextMilestone: 'Complete clinical dataset validation' },
+      { programId: gitProgram._id, title: 'ZeroWaste Mess Analytics', founder: 'Karthik Reddy', domain: 'Sustainability', stage: 'IDEA', fundingTarget: '₹2L Prototype Grant', fundingSource: 'GIT Entrepreneurship Cell', summary: 'Forecasts daily hostel dining demand to cut food waste by 25%.', nextMilestone: 'Build 2-week forecasting MVP' },
+    ]);
+  }
+
+  if ((await HigherEdPathModel.countDocuments({ programId: gitProgram._id })) === 0) {
+    await HigherEdPathModel.insertMany([
+      { programId: gitProgram._id, track: 'MTECH_GATE', title: 'M.Tech in CSE / AI (IITs & IISc)', exams: ['GATE CS/DA'], targetScore: 'AIR < 500 (72+ marks)', timeline: 'Start prep Sem 5 · Exam Feb Final Year', scholarships: 'AICTE GATE Stipend ₹12,400/mo', topUniversities: 'IISc Bengaluru, IIT Bombay, IIT Madras, IIT Delhi', recommendedCourses: ['MA102', 'CS211', 'CS212', 'CS213', 'CS214'], notes: 'Strong fundamentals in Discrete Math, Algorithms, OS, and DBMS carry ~55% weightage.' },
+      { programId: gitProgram._id, track: 'MS_ABROAD', title: 'MS in Computer Science (US / Europe)', exams: ['GRE', 'IELTS / TOEFL'], targetScore: 'GRE 320+ · IELTS 7.5+', timeline: 'Exams Sem 6 · Apps Sep–Dec Final Year', scholarships: 'Fulbright-Nehru, DAAD (Germany), RA/TA Assistantships', topUniversities: 'CMU, Georgia Tech, TU Munich, ETH Zurich, NUS', recommendedCourses: ['CS211', 'CS221', 'CS223', 'CS299'], notes: 'Publish 1 mini-project paper and build strong open-source PRs for standout SOPs.' },
+      { programId: gitProgram._id, track: 'MBA', title: 'MBA / Tech Product Management', exams: ['CAT', 'GMAT'], targetScore: 'CAT 98+ %ile / GMAT 700+', timeline: 'Prep Sem 6–7 · Interviews Q1', scholarships: 'IIM Merit-cum-Means & Corporate Fellowships', topUniversities: 'IIM A/B/C, ISB, INSEAD', recommendedCourses: ['HS102', 'CS222', 'CS299'], notes: 'Lead campus clubs, internships, and product hackathons to sharpen leadership essays.' },
+    ]);
+  }
+
+  if ((await ResearchPaperModel.countDocuments({ programId: gitProgram._id })) === 0) {
+    await ResearchPaperModel.insertMany([
+      { programId: gitProgram._id, title: 'Deterministic Cycle-Free Curriculum Dependency Governance Using Tarjan SCC', authors: 'Dr. Vikram Menon, Aarav Patel', venue: 'IEEE EDUCON 2026', year: 2026, status: 'PUBLISHED', doiOrLink: 'https://doi.org/10.1109/EDUCON2026.0012', abstract: 'Formalizes prerequisite delta attribution preventing false blame on pre-existing academic violations.', domain: 'EdTech & Graph Algorithms' },
+      { programId: gitProgram._id, title: 'Constraint-Aware Weekly Timetable Synthesis for Multi-Cohort CS Programs', authors: 'Prof. Ananya Deshmukh, Diya Nair', venue: 'ACM ITiCSE 2027', year: 2027, status: 'UNDER_REVIEW', doiOrLink: '', abstract: 'MRV-guided heuristic scheduler minimizing faculty overload and cross-semester room clashes.', domain: 'Operations Research' },
+      { programId: gitProgram._id, title: 'Low-Latency Edge Inference for Rural Healthcare Triage', authors: 'Dr. Siddharth Nair, Sneha Kulkarni', venue: 'NeurIPS Workshop Draft', year: 2027, status: 'DRAFTING', doiOrLink: '', abstract: 'Quantized vision-language models evaluated on low-memory Android devices.', domain: 'Applied AI' },
+    ]);
+  }
+
+  if ((await QuestionBankItemModel.countDocuments({ programId: gitProgram._id })) === 0) {
+    await QuestionBankItemModel.insertMany([
+      { programId: gitProgram._id, courseCode: 'CS121', semester: 2, question: 'Compare time complexities of BFS and DFS on an adjacency list representation of graph G(V, E).', answerKey: 'Both run in O(V + E). BFS finds shortest paths in unweighted graphs; DFS enables cycle detection & topological sort.', type: 'SHORT', difficulty: 'EASY', bloomsLevel: 'UNDERSTAND', marks: 5 },
+      { programId: gitProgram._id, courseCode: 'CS211', semester: 3, question: 'Prove why Dijkstra’s algorithm fails with negative edge weights and design a counterexample with 3 vertices.', answerKey: 'Greedy finalized node can be improved later through a negative edge (e.g., A->B=4, A->C=2, C->B=-3).', type: 'LONG', difficulty: 'MEDIUM', bloomsLevel: 'ANALYZE', marks: 10 },
+      { programId: gitProgram._id, courseCode: 'CS212', semester: 3, question: 'Normalize a given university registration table to BCNF, showing functional dependencies at each step.', answerKey: 'Decompose tables where determinant is not a superkey while preserving lossless join.', type: 'LONG', difficulty: 'MEDIUM', bloomsLevel: 'APPLY', marks: 10 },
+      { programId: gitProgram._id, courseCode: 'CS213', semester: 3, question: 'Which of the following is NOT one of Coffman’s four necessary conditions for deadlock?', answerKey: 'Preemption (correct condition is No Preemption).', type: 'MCQ', difficulty: 'EASY', bloomsLevel: 'REMEMBER', marks: 2 },
+      { programId: gitProgram._id, courseCode: 'CS223', semester: 4, question: 'Write Python pseudocode to compute precision, recall, and F1-score from a binary confusion matrix.', answerKey: 'P = TP/(TP+FP), R = TP/(TP+FN), F1 = 2PR/(P+R).', type: 'CODING', difficulty: 'MEDIUM', bloomsLevel: 'APPLY', marks: 8 },
+    ]);
+  }
+
+  if ((await OutcomeMappingModel.countDocuments({ programId: gitProgram._id })) === 0) {
+    await OutcomeMappingModel.insertMany([
+      { programId: gitProgram._id, courseCode: 'MA101', outcomes: ['PO1', 'PO2'], skills: ['Calculus', 'Linear Algebra'] },
+      { programId: gitProgram._id, courseCode: 'CS111', outcomes: ['PO1', 'PO3', 'PO5'], skills: ['C Programming', 'Debugging'] },
+      { programId: gitProgram._id, courseCode: 'CS121', outcomes: ['PO1', 'PO2', 'PO3'], skills: ['DSA', 'Trees', 'Graphs'] },
+      { programId: gitProgram._id, courseCode: 'CS211', outcomes: ['PO2', 'PO3', 'PO4'], skills: ['Algorithms', 'Optimization'] },
+      { programId: gitProgram._id, courseCode: 'CS212', outcomes: ['PO3', 'PO5', 'PO12'], skills: ['SQL', 'NoSQL', 'Indexing'] },
+      { programId: gitProgram._id, courseCode: 'CS213', outcomes: ['PO1', 'PO2', 'PO5'], skills: ['Concurrency', 'OS'] },
+      { programId: gitProgram._id, courseCode: 'CS223', outcomes: ['PO2', 'PO4', 'PO5', 'PO12'], skills: ['Machine Learning', 'Python'] },
+      { programId: gitProgram._id, courseCode: 'CS299', outcomes: ['PO3', 'PO6', 'PO9', 'PO10', 'PO11'], skills: ['Full-Stack', 'Teamwork', 'Design'] },
+    ]);
   }
 
   return {

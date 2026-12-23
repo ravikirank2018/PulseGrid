@@ -17,8 +17,9 @@ import type {
   TimetableDTO,
   Weekday,
 } from '@shared/types';
-import { DEFAULT_ROOMS, DEFAULT_WEEKDAYS } from '@shared/timetable';
+import { DEFAULT_ROOMS, DEFAULT_WEEKDAYS, type ExamScheduleResult } from '@shared/timetable';
 import { api, ApiClientError } from '../api/client';
+import { hubApi } from '../api/hubClient';
 
 interface TimetableViewProps {
   programId: string;
@@ -61,6 +62,10 @@ export function TimetableView({
   const [respectOtherSemesters, setRespectOtherSemesters] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [activeId, setActiveId] = useState<string>(timetables[0]?.id ?? '');
+  const [dragOrigin, setDragOrigin] = useState<{ day: Weekday; slotId: string } | null>(null);
+  const [examStartDate, setExamStartDate] = useState('2027-05-10');
+  const [examSchedule, setExamSchedule] = useState<ExamScheduleResult | null>(null);
+  const [generatingExams, setGeneratingExams] = useState(false);
 
   const activeTimetable =
     timetables.find((t) => t.id === activeId) ?? timetables[0] ?? null;
@@ -159,6 +164,44 @@ export function TimetableView({
     a.download = `${activeTimetable.title.replace(/\s+/g, '_')}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function handleSwapSlot(toDay: Weekday, toSlotId: string) {
+    if (!activeTimetable || !dragOrigin) return;
+    if (dragOrigin.day === toDay && dragOrigin.slotId === toSlotId) {
+      setDragOrigin(null);
+      return;
+    }
+    try {
+      await hubApi.swapTimetableSlot(activeTimetable.id, {
+        fromDay: dragOrigin.day,
+        fromSlotId: dragOrigin.slotId,
+        toDay,
+        toSlotId,
+      });
+      onToast('success', `Moved class to ${toDay} ${toSlotId} with zero clashes.`);
+      onRefresh();
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Swap blocked by clash.');
+    } finally {
+      setDragOrigin(null);
+    }
+  }
+
+  async function handleGenerateExams() {
+    setGeneratingExams(true);
+    try {
+      const res = await hubApi.generateExams({
+        programId,
+        startDate: examStartDate,
+      });
+      setExamSchedule(res.schedule);
+      onToast('success', `Generated conflict-free exam schedule (${res.schedule.exams.length} exams).`);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Exam generation failed.');
+    } finally {
+      setGeneratingExams(false);
+    }
   }
 
   const facultyNameMap = useMemo(
@@ -448,9 +491,15 @@ export function TimetableView({
                         return (
                           <td
                             key={`${day}-${slot.id}`}
-                            className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-2 text-center text-[11px] text-slate-300"
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={() => void handleSwapSlot(day, slot.id)}
+                            className={`rounded-xl border border-dashed p-2 text-center text-[11px] transition ${
+                              dragOrigin
+                                ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
+                                : 'border-slate-200 bg-slate-50/50 text-slate-300'
+                            }`}
                           >
-                            Free
+                            {dragOrigin ? 'Drop here' : 'Free'}
                           </td>
                         );
                       }
@@ -460,7 +509,13 @@ export function TimetableView({
                       return (
                         <td
                           key={`${day}-${slot.id}`}
-                          className={`rounded-xl border p-2.5 align-top ${tone}`}
+                          draggable
+                          onDragStart={() => setDragOrigin({ day, slotId: slot.id })}
+                          onDragEnd={() => setDragOrigin(null)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => void handleSwapSlot(day, slot.id)}
+                          title="Drag onto another slot to swap with live clash guard"
+                          className={`cursor-grab rounded-xl border p-2.5 align-top transition active:cursor-grabbing ${tone}`}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-mono text-[11px] font-bold text-slate-900">
@@ -492,7 +547,7 @@ export function TimetableView({
           {Object.keys(activeTimetable.facultyHours ?? {}).length > 0 && (
             <div className="mt-5 border-t border-slate-100 pt-4">
               <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Faculty Hours Across Scheduled Cohorts
+                Faculty Hours Across Scheduled Cohorts (drag any class above to swap slots!)
               </div>
               <div className="flex flex-wrap gap-2">
                 {Object.entries(activeTimetable.facultyHours)
@@ -520,6 +575,69 @@ export function TimetableView({
           </p>
         </div>
       )}
+
+      {/* Exam Schedule Generator */}
+      <div className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-extrabold uppercase tracking-tight text-slate-900">
+              Exam Timetable &amp; Invigilator Generator
+            </h3>
+            <p className="text-xs text-slate-500">
+              Generates conflict-free exam dates (max 1 exam per semester per day) with room &amp; invigilator assignment.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={examStartDate}
+              onChange={(e) => setExamStartDate(e.target.value)}
+              className="rounded-full border border-slate-300 px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              disabled={generatingExams}
+              onClick={() => void handleGenerateExams()}
+              className="rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              {generatingExams ? 'Generating…' : 'Generate Exams'}
+            </button>
+          </div>
+        </div>
+
+        {examSchedule && (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                  <th className="py-2 pr-3">Date</th>
+                  <th className="py-2 pr-3">Session</th>
+                  <th className="py-2 pr-3">Sem</th>
+                  <th className="py-2 pr-3">Course</th>
+                  <th className="py-2 pr-3">Room</th>
+                  <th className="py-2">Invigilator</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {examSchedule.exams.map((ex, i) => (
+                  <tr key={`${ex.courseCode}-${i}`}>
+                    <td className="py-2 pr-3 font-mono font-semibold text-slate-900">{ex.examDate}</td>
+                    <td className="py-2 pr-3">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${ex.session === 'MORNING' ? 'bg-[#fde68a]' : 'bg-[#d8ccf8]'}`}>
+                        {ex.session}
+                      </span>
+                    </td>
+                    <td className="py-2 pr-3 font-mono">S{ex.semester}</td>
+                    <td className="py-2 pr-3"><strong className="font-mono">{ex.courseCode}</strong> · {ex.courseTitle}</td>
+                    <td className="py-2 pr-3 font-mono">{ex.room}</td>
+                    <td className="py-2">{ex.invigilator}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

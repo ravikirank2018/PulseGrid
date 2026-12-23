@@ -524,3 +524,157 @@ export const FacultyModel =
 export const TimetableModel =
   (mongoose.models.Timetable as mongoose.Model<ITimetable>) ||
   mongoose.model<ITimetable>('Timetable', TimetableSchema);
+
+// === EXTENDED ACADEMIC HUB COLLECTIONS ===
+
+const PlacementRecordSchema = new Schema(
+  {
+    programId: { type: Schema.Types.ObjectId, ref: 'Program', required: true, index: true },
+    studentName: { type: String, required: true, trim: true },
+    rollNumber: { type: String, required: true, uppercase: true, trim: true },
+    batch: { type: String, default: '2026', trim: true },
+    codingScore: { type: Number, default: 0, min: 0, max: 100 },
+    aptitudeScore: { type: Number, default: 0, min: 0, max: 100 },
+    communicationScore: { type: Number, default: 0, min: 0, max: 100 },
+    overallScore: { type: Number, default: 0, min: 0, max: 100 },
+    skills: { type: [String], default: [] },
+    targetRole: { type: String, default: 'Software Engineer', trim: true },
+    company: { type: String, default: '', trim: true },
+    packageLpa: { type: Number, default: 0, min: 0 },
+    status: {
+      type: String,
+      enum: ['PREPARING', 'READY', 'INTERVIEWING', 'PLACED'],
+      default: 'PREPARING',
+    },
+  },
+  { timestamps: true }
+);
+
+const HackathonEventSchema = new Schema(
+  {
+    programId: { type: Schema.Types.ObjectId, ref: 'Program', required: true, index: true },
+    title: { type: String, required: true, trim: true },
+    organizer: { type: String, required: true, trim: true },
+    type: { type: String, enum: ['HACKATHON', 'OPEN_SOURCE'], default: 'HACKATHON' },
+    mode: { type: String, enum: ['IN_PERSON', 'ONLINE', 'HYBRID'], default: 'HYBRID' },
+    location: { type: String, default: 'Online', trim: true },
+    eventDate: { type: String, required: true, trim: true },
+    deadline: { type: String, default: '', trim: true },
+    theme: { type: String, default: '', trim: true },
+    prizePool: { type: String, default: '', trim: true },
+    url: { type: String, default: '', trim: true },
+    skills: { type: [String], default: [] },
+    bookmarked: { type: Boolean, default: false },
+  },
+  { timestamps: true }
+);
+
+const StartupIdeaSchema = new Schema(
+  {
+    programId: { type: Schema.Types.ObjectId, ref: 'Program', required: true, index: true },
+    title: { type: String, required: true, trim: true },
+    founder: { type: String, required: true, trim: true },
+    domain: { type: String, required: true, trim: true },
+    stage: {
+      type: String,
+      enum: ['IDEA', 'PROTOTYPE', 'INCUBATED', 'FUNDED'],
+      default: 'IDEA',
+    },
+    fundingTarget: { type: String, default: '', trim: true },
+    fundingSource: { type: String, default: '', trim: true },
+    summary: { type: String, default: '', trim: true },
+    nextMilestone: { type: String, default: '', trim: true },
+  },
+  { timestamps: true }
+);
+
+const HigherEdPathSchema = new Schema(
+  {
+    programId: { type: Schema.Types.ObjectId, ref: 'Program', required: true, index: true },
+    track: {
+      type: String,
+      enum: ['MS_ABROAD', 'MTECH_GATE', 'MBA', 'PHD', 'FELLOWSHIP'],
+      default: 'MS_ABROAD',
+    },
+    title: { type: String, required: true, trim: true },
+    exams: { type: [String], default: [] },
+    targetScore: { type: String, default: '', trim: true },
+    timeline: { type: String, default: '', trim: true },
+    scholarships: { type: String, default: '', trim: true },
+    topUniversities: { type: String, default: '', trim: true },
+    recommendedCourses: { type: [String], default: [] },
+    notes: { type: String, default: '', trim: true },
+  },
+  { timestamps: true }
+);
+
+const ResearchPaperSchema = new Schema(
+  {
+    programId: { type: Schema.Types.ObjectId, ref: 'Program', required: true, index: true },
+    title: { type: String, required: true, trim: true },
+    authors: { type: String, required: true, trim: true },
+    venue: { type: String, default: '', trim: true },
+    year: { type: Number, default: 2026 },
+    status: {
+      type: String,
+      enum: ['IDEA', 'DRAFTING', 'SUBMITTED', 'UNDER_REVIEW', 'PUBLISHED'],
+      default: 'DRAFTING',
+    },
+    doiOrLink: { type: String, default: '', trim: true },
+    abstract: { type: String, default: '', trim: true },
+    domain: { type: String, default: 'Computer Science', trim: true },
+  },
+  { timestamps: true }
+);
+
+const QuestionBankItemSchema = new Schema(
+  {
+    programId: { type: Schema.Types.ObjectId, ref: 'Program', required: true, index: true },
+    courseCode: { type: String, required: true, uppercase: true, trim: true },
+    semester: { type: Number, required: true, min: 1, max: 12 },
+    question: { type: String, required: true, trim: true },
+    answerKey: { type: String, default: '', trim: true },
+    type: { type: String, enum: ['MCQ', 'SHORT', 'LONG', 'CODING'], default: 'SHORT' },
+    difficulty: { type: String, enum: ['EASY', 'MEDIUM', 'HARD'], default: 'MEDIUM' },
+    bloomsLevel: {
+      type: String,
+      enum: ['REMEMBER', 'UNDERSTAND', 'APPLY', 'ANALYZE', 'EVALUATE', 'CREATE'],
+      default: 'APPLY',
+    },
+    marks: { type: Number, default: 5, min: 1, max: 30 },
+  },
+  { timestamps: true }
+);
+
+const OutcomeMappingSchema = new Schema(
+  {
+    programId: { type: Schema.Types.ObjectId, ref: 'Program', required: true, index: true },
+    courseCode: { type: String, required: true, uppercase: true, trim: true },
+    outcomes: { type: [String], default: [] },
+    skills: { type: [String], default: [] },
+  },
+  { timestamps: true }
+);
+OutcomeMappingSchema.index({ programId: 1, courseCode: 1 }, { unique: true });
+
+export const PlacementRecordModel =
+  mongoose.models.PlacementRecord ||
+  mongoose.model('PlacementRecord', PlacementRecordSchema);
+export const HackathonEventModel =
+  mongoose.models.HackathonEvent ||
+  mongoose.model('HackathonEvent', HackathonEventSchema);
+export const StartupIdeaModel =
+  mongoose.models.StartupIdea ||
+  mongoose.model('StartupIdea', StartupIdeaSchema);
+export const HigherEdPathModel =
+  mongoose.models.HigherEdPath ||
+  mongoose.model('HigherEdPath', HigherEdPathSchema);
+export const ResearchPaperModel =
+  mongoose.models.ResearchPaper ||
+  mongoose.model('ResearchPaper', ResearchPaperSchema);
+export const QuestionBankItemModel =
+  mongoose.models.QuestionBankItem ||
+  mongoose.model('QuestionBankItem', QuestionBankItemSchema);
+export const OutcomeMappingModel =
+  mongoose.models.OutcomeMapping ||
+  mongoose.model('OutcomeMapping', OutcomeMappingSchema);

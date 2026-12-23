@@ -293,3 +293,199 @@ export function generateTimetable(
     hasConflicts: unplaced.length > 0,
   };
 }
+
+export interface ExamSlotItem {
+  examDate: string;
+  session: 'MORNING' | 'AFTERNOON';
+  semester: number;
+  courseCode: string;
+  courseTitle: string;
+  room: string;
+  invigilator: string;
+}
+
+export interface ExamScheduleResult {
+  exams: ExamSlotItem[];
+  unplaced: UnplacedSession[];
+  hasConflicts: boolean;
+}
+
+/**
+ * Generates a conflict-free exam schedule:
+ * - At most 1 exam per semester per day (gives students study gaps).
+ * - Zero room or invigilator double-booking in the same date+session.
+ */
+export function generateExamSchedule(input: {
+  courses: CourseNode[];
+  faculty: TimetableFacultyInput[];
+  startDate: string; // YYYY-MM-DD
+  rooms?: string[];
+  semesters?: number[];
+}): ExamScheduleResult {
+  const rooms =
+    input.rooms && input.rooms.length > 0
+      ? input.rooms
+      : ['Exam Hall A', 'Exam Hall B', 'LH-101', 'LH-102', 'LH-201'];
+  const targetCourses = [...input.courses]
+    .filter((c) =>
+      input.semesters && input.semesters.length > 0
+        ? input.semesters.includes(c.semester)
+        : true
+    )
+    .sort((a, b) => a.semester - b.semester || a.code.localeCompare(b.code));
+
+  const start = new Date(`${input.startDate}T00:00:00Z`);
+  if (Number.isNaN(start.getTime())) {
+    return { exams: [], unplaced: [], hasConflicts: false };
+  }
+
+  // Build up to 21 non-Sunday exam days.
+  const examDays: string[] = [];
+  const cursor = new Date(start);
+  while (examDays.length < 21) {
+    if (cursor.getUTCDay() !== 0) {
+      examDays.push(cursor.toISOString().slice(0, 10));
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  const semDayUsed = new Set<string>();
+  const roomBusy = new Set<string>();
+  const invigBusy = new Set<string>();
+  const invigCount = new Map<string, number>();
+  const exams: ExamSlotItem[] = [];
+  const unplaced: UnplacedSession[] = [];
+
+  for (const course of targetCourses) {
+    let placed = false;
+    for (const day of examDays) {
+      if (semDayUsed.has(`${course.semester}|${day}`)) continue;
+      const sessions: Array<'MORNING' | 'AFTERNOON'> =
+        course.semester % 2 === 1 ? ['MORNING', 'AFTERNOON'] : ['AFTERNOON', 'MORNING'];
+
+      for (const session of sessions) {
+        const room = rooms.find((r) => !roomBusy.has(`${r}|${day}|${session}`));
+        if (!room) continue;
+
+        // Pick an invigilator NOT teaching this exact course if possible, with lowest invigilation load.
+        const pool = [...input.faculty].sort((a, b) => {
+          const aTeaches = a.subjects.includes(course.code) ? 1 : 0;
+          const bTeaches = b.subjects.includes(course.code) ? 1 : 0;
+          if (aTeaches !== bTeaches) return aTeaches - bTeaches;
+          return (invigCount.get(a.id) ?? 0) - (invigCount.get(b.id) ?? 0);
+        });
+        const chosen = pool.find((f) => !invigBusy.has(`${f.id}|${day}|${session}`));
+
+        semDayUsed.add(`${course.semester}|${day}`);
+        roomBusy.add(`${room}|${day}|${session}`);
+        if (chosen) {
+          invigBusy.add(`${chosen.id}|${day}|${session}`);
+          invigCount.set(chosen.id, (invigCount.get(chosen.id) ?? 0) + 1);
+        }
+
+        exams.push({
+          examDate: day,
+          session,
+          semester: course.semester,
+          courseCode: course.code,
+          courseTitle: course.title,
+          room,
+          invigilator: chosen?.name ?? 'TBD',
+        });
+        placed = true;
+        break;
+      }
+      if (placed) break;
+    }
+    if (!placed) {
+      unplaced.push({
+        courseCode: course.code,
+        courseTitle: course.title,
+        reason: 'Exceeded available exam days or room capacity.',
+      });
+    }
+  }
+
+  return { exams, unplaced, hasConflicts: unplaced.length > 0 };
+}
+
+export interface SubstituteCandidate {
+  facultyId: string;
+  name: string;
+  score: number;
+  reasons: string[];
+  currentHours: number;
+  maxHoursPerWeek: number;
+  isFreeAtSlot: boolean;
+  teachesSubject: boolean;
+}
+
+/**
+ * Ranks best substitute faculty for a given course, day, and slot based on
+ * subject match, slot availability, day preference, and remaining weekly capacity.
+ */
+export function findBestSubstitutes(input: {
+  courseCode: string;
+  day: Weekday;
+  slotId: string;
+  faculty: TimetableFacultyInput[];
+  entries: TimetableEntry[];
+  excludeFacultyId?: string | null;
+}): SubstituteCandidate[] {
+  const code = input.courseCode.toUpperCase();
+  const hoursMap = new Map<string, number>();
+  const busySet = new Set<string>();
+
+  for (const e of input.entries) {
+    if (!e.facultyId) continue;
+    hoursMap.set(e.facultyId, (hoursMap.get(e.facultyId) ?? 0) + 1);
+    busySet.add(`${e.facultyId}|${e.day}|${e.slotId}`);
+  }
+
+  return input.faculty
+    .filter((f) => f.id !== input.excludeFacultyId)
+    .map((f) => {
+      const currentHours = hoursMap.get(f.id) ?? 0;
+      const teachesSubject = f.subjects.map((s) => s.toUpperCase()).includes(code);
+      const isFreeAtSlot = !busySet.has(`${f.id}|${input.day}|${input.slotId}`);
+      const availableDay = f.availability.length === 0 || f.availability.includes(input.day);
+      const hasCapacity = currentHours < f.maxHoursPerWeek;
+
+      let score = 0;
+      const reasons: string[] = [];
+      if (teachesSubject) {
+        score += 50;
+        reasons.push(`Teaches ${code}`);
+      }
+      if (isFreeAtSlot) {
+        score += 30;
+        reasons.push(`Free on ${input.day} ${input.slotId}`);
+      } else {
+        score -= 40;
+        reasons.push('Busy at this slot');
+      }
+      if (availableDay) {
+        score += 10;
+        reasons.push(`Available ${input.day}`);
+      }
+      if (hasCapacity) {
+        score += Math.min(10, f.maxHoursPerWeek - currentHours);
+        reasons.push(`${f.maxHoursPerWeek - currentHours} hrs spare capacity`);
+      } else {
+        score -= 15;
+        reasons.push('At max weekly hours');
+      }
+
+      return {
+        facultyId: f.id,
+        name: f.name,
+        score,
+        reasons,
+        currentHours,
+        maxHoursPerWeek: f.maxHoursPerWeek,
+        isFreeAtSlot,
+        teachesSubject,
+      };
+    })
+    .sort((a, b) => b.score - a.score || a.currentHours - b.currentHours);
+}

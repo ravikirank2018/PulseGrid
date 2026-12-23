@@ -7,15 +7,28 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Command,
+  FileText,
+  GraduationCap,
   HelpCircle,
   Lock,
   LogOut,
   Menu,
   Plus,
+  Printer,
+  Rocket,
   Search,
   ShieldCheck,
+  Sparkles,
+  Trophy,
   Users,
   X,
+  Briefcase,
+  Award,
+  GitBranch,
+  GitCompare,
+  GitPullRequest,
+  History,
 } from 'lucide-react';
 import type {
   FacultyDTO,
@@ -42,15 +55,28 @@ import { UsersAdminView } from './components/UsersAdminView';
 import { FacultyView } from './components/FacultyView';
 import { TimetableView } from './components/TimetableView';
 import { OnboardingGuideModal } from './components/OnboardingGuideModal';
+import { ResequencerView } from './components/ResequencerView';
+import { StudentRoadmapView } from './components/StudentRoadmapView';
+import { OutcomesMatrixView } from './components/OutcomesMatrixView';
+import { CareersHubView } from './components/CareersHubView';
+import { ResearchHubView } from './components/ResearchHubView';
+import { PublicRoadmapPage } from './components/PublicRoadmapPage';
+import { CommandPalette } from './components/CommandPalette';
+import { AssistantChatbot } from './components/AssistantChatbot';
 import { ToastStack, type ToastMessage } from './components/Toast';
 
-const GUIDE_STORAGE_KEY = 'curriculum_os_guide_dismissed_v1';
+const GUIDE_STORAGE_KEY = 'curriculum_os_guide_dismissed_v2';
 
 type TabKey =
   | 'overview'
   | 'courses'
   | 'faculty'
   | 'timetable'
+  | 'careers'
+  | 'research'
+  | 'resequencer'
+  | 'roadmap'
+  | 'outcomes'
   | 'impact'
   | 'snapshots'
   | 'proposals'
@@ -58,7 +84,12 @@ type TabKey =
   | 'users';
 
 export default function App() {
-  const [authChecking, setAuthChecking] = useState(true);
+  const publicRoadmapCode = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('roadmap')?.trim() || null;
+  }, []);
+
+  const [authChecking, setAuthChecking] = useState(!publicRoadmapCode);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [health, setHealth] = useState<HealthDTO | null>(null);
 
@@ -73,6 +104,9 @@ export default function App() {
   const [timetables, setTimetables] = useState<TimetableDTO[]>([]);
 
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [careerSubTab, setCareerSubTab] = useState<'placements' | 'hackathons' | 'startups' | 'higher-ed'>('placements');
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState<string | null>(null);
   const [expandedCourseCode, setExpandedCourseCode] = useState<string | null>(
     null
@@ -124,6 +158,18 @@ export default function App() {
   );
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (publicRoadmapCode) return;
     (async () => {
       try {
         const h = await api.health();
@@ -140,7 +186,7 @@ export default function App() {
         setAuthChecking(false);
       }
     })();
-  }, []);
+  }, [publicRoadmapCode]);
 
   const loadSnapshotDetail = useCallback(
     async (snapId: string) => {
@@ -376,6 +422,10 @@ export default function App() {
     [activeSnapshot]
   );
 
+  if (publicRoadmapCode) {
+    return <PublicRoadmapPage programCode={publicRoadmapCode} />;
+  }
+
   if (authChecking) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-white text-sm text-slate-500">
@@ -395,19 +445,26 @@ export default function App() {
   }
 
   const pendingCount = proposals.filter((p) => p.status === 'IN_REVIEW').length;
-  const navItems: Array<{ key: TabKey; label: string; badge?: number }> = [
+  const primaryNav: Array<{ key: TabKey; label: string; badge?: number }> = [
     { key: 'overview', label: 'Overview' },
     { key: 'courses', label: 'Courses' },
     { key: 'faculty', label: 'Faculty' },
     { key: 'timetable', label: 'Timetable' },
-    { key: 'impact', label: 'Impact' },
-    { key: 'snapshots', label: 'Snapshots' },
-    { key: 'proposals', label: 'Proposals', badge: pendingCount || undefined },
-    { key: 'audit', label: 'Audit' },
-    ...(user.role === 'ADMIN'
-      ? [{ key: 'users' as TabKey, label: 'Users' }]
-      : []),
+    { key: 'careers', label: 'Careers' },
+    { key: 'research', label: 'Research' },
   ];
+  const moreNav: Array<{ key: TabKey; label: string; badge?: number }> = [
+    { key: 'resequencer', label: 'Re-Sequencer' },
+    { key: 'roadmap', label: 'Student Roadmap' },
+    { key: 'outcomes', label: 'Outcomes (PO/ABET)' },
+    { key: 'impact', label: 'Impact Simulator' },
+    { key: 'snapshots', label: 'Snapshots & Diff' },
+    { key: 'proposals', label: 'Proposals', badge: pendingCount || undefined },
+    { key: 'audit', label: 'Audit Log' },
+    ...(user.role === 'ADMIN' ? [{ key: 'users' as TabKey, label: 'Users & Roles' }] : []),
+  ];
+  const navItems = [...primaryNav, ...moreNav];
+  const isMoreActive = moreNav.some((m) => m.key === activeTab);
 
   const activeProgram =
     programs.find((p) => p.id === selectedProgramId) ?? null;
@@ -447,13 +504,16 @@ export default function App() {
             aria-label="Primary navigation"
             className="hidden items-center gap-1 lg:flex"
           >
-            {navItems.map((item) => {
+            {primaryNav.map((item) => {
               const active = activeTab === item.key;
               return (
                 <button
                   key={item.key}
                   type="button"
-                  onClick={() => setActiveTab(item.key)}
+                  onClick={() => {
+                    setActiveTab(item.key);
+                    setMoreMenuOpen(false);
+                  }}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition ${
                     active
                       ? 'bg-neutral-950 text-white shadow-xs'
@@ -461,20 +521,58 @@ export default function App() {
                   }`}
                 >
                   {item.label}
-                  {item.badge !== undefined && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                        active
-                          ? 'bg-white/25 text-white'
-                          : 'bg-white text-slate-900'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
                 </button>
               );
             })}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-full px-3.5 py-2 text-xs font-semibold transition ${
+                  isMoreActive
+                    ? 'bg-neutral-950 text-white'
+                    : 'text-slate-700 hover:bg-black/5 hover:text-slate-950'
+                }`}
+              >
+                More
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+              {moreMenuOpen && (
+                <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                  {moreNav.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(item.key);
+                        setMoreMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold ${
+                        activeTab === item.key
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-700 hover:bg-[#f1f4f6]'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      {item.badge !== undefined && (
+                        <span className="rounded-full bg-[#f8df72] px-1.5 py-0.5 text-[10px] font-bold text-slate-900">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="ml-1 inline-flex items-center gap-1.5 rounded-full bg-white/70 px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-white"
+              title="Open Command Palette (Ctrl+K)"
+            >
+              <Command className="h-3 w-3" />
+              <span>Ctrl+K</span>
+            </button>
           </nav>
 
           {/* Right: User profile pill + Sign out + mobile menu button */}
@@ -756,6 +854,64 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                {/* === FRESH FEATURE HUB GRID === */}
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-800">
+                      Explore All Features
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#f1f4f6] px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      Print Brochure
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {[
+                      { title: 'Semester Re-Sequencer', desc: 'Drag courses between terms with live clash & path alerts', bg: '#e9e3fb', icon: Sparkles, go: () => setActiveTab('resequencer') },
+                      { title: 'Student Roadmap & Grad', desc: 'Shareable no-login URL & shortest graduation plan', bg: '#def2e6', icon: GraduationCap, go: () => setActiveTab('roadmap') },
+                      { title: 'Placements & Skill Tests', desc: 'Coding, aptitude, comm scores & company matching', bg: '#fef3c7', icon: Briefcase, go: () => { setCareerSubTab('placements'); setActiveTab('careers'); } },
+                      { title: 'Hackathons & Open Source', desc: 'Nearby hackathons, GSoC, LFX & bookmark tracker', bg: '#fce2e6', icon: Trophy, go: () => { setCareerSubTab('hackathons'); setActiveTab('careers'); } },
+                      { title: 'Startups & Funding Hub', desc: 'Enterprise ideas, incubators, grants & milestones', bg: '#dbeafe', icon: Rocket, go: () => { setCareerSubTab('startups'); setActiveTab('careers'); } },
+                      { title: 'Higher Education Guide', desc: 'MS, M.Tech (GATE), MBA exams & scholarships', bg: '#e4edd5', icon: GraduationCap, go: () => { setCareerSubTab('higher-ed'); setActiveTab('careers'); } },
+                      { title: 'Research & Question Bank', desc: 'Publications pipeline & printable Bloom’s exam papers', bg: '#e9e3fb', icon: FileText, go: () => setActiveTab('research') },
+                      { title: 'Outcomes PO/ABET Matrix', desc: 'Interactive accreditation heatmap & skill coverage', bg: '#fef3c7', icon: Award, go: () => setActiveTab('outcomes') },
+                      { title: 'Impact Simulator', desc: 'Check all downstream courses before removing one', bg: '#fce2e6', icon: GitBranch, go: () => setActiveTab('impact') },
+                      { title: 'Snapshots & Diff', desc: 'Immutable editions, hash verify & delta compare', bg: '#dbeafe', icon: GitCompare, go: () => setActiveTab('snapshots') },
+                      { title: 'Proposals & Approvals', desc: 'Separation-of-duties review & approval queue', bg: '#def2e6', icon: GitPullRequest, go: () => setActiveTab('proposals') },
+                      { title: 'Permanent Audit Log', desc: 'Complete immutable governance activity history', bg: '#f1f4f6', icon: History, go: () => setActiveTab('audit') },
+                    ].map((card) => {
+                      const CardIcon = card.icon;
+                      return (
+                        <button
+                          key={card.title}
+                          type="button"
+                          onClick={card.go}
+                          className="group flex items-start gap-3 rounded-3xl border border-slate-200/70 bg-white p-4 text-left transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-sm"
+                        >
+                          <span
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-slate-900"
+                            style={{ backgroundColor: card.bg }}
+                          >
+                            <CardIcon className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-slate-900 group-hover:text-blue-600">
+                              {card.title}
+                            </div>
+                            <div className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                              {card.desc}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
 
                 {/* === ROUNDED SEARCH + FILTER + SORT + ACCORDION COURSE LIST (matches screenshot!) === */}
                 <div className="rounded-3xl bg-[#f6f8fa] p-4 sm:p-6">
@@ -1050,6 +1206,51 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'careers' && (
+              <CareersHubView
+                programId={selectedProgramId}
+                initialSubTab={careerSubTab}
+                onToast={pushToast}
+              />
+            )}
+
+            {activeTab === 'research' && activeSnapshot && (
+              <ResearchHubView
+                programId={selectedProgramId}
+                courses={activeSnapshot.courses}
+                onToast={pushToast}
+              />
+            )}
+
+            {activeTab === 'resequencer' && activeSnapshot && (
+              <ResequencerView
+                snapshot={activeSnapshot}
+                onProposalCreated={() => {
+                  void loadProgramWorkspace(selectedProgramId, activeSnapshot.id);
+                  setActiveTab('proposals');
+                }}
+                onToast={pushToast}
+              />
+            )}
+
+            {activeTab === 'roadmap' && activeSnapshot && (
+              <StudentRoadmapView
+                programId={selectedProgramId}
+                programCode={activeSnapshot.programCode}
+                programName={activeSnapshot.programName}
+                snapshot={activeSnapshot}
+                onToast={pushToast}
+              />
+            )}
+
+            {activeTab === 'outcomes' && activeSnapshot && (
+              <OutcomesMatrixView
+                programId={selectedProgramId}
+                courses={activeSnapshot.courses}
+                onToast={pushToast}
+              />
+            )}
+
             {activeTab === 'impact' && activeSnapshot && (
               <ImpactSimulator
                 snapshotId={activeSnapshot.id}
@@ -1240,6 +1441,16 @@ export default function App() {
         onSkip={dismissGuide}
         onJumpToTab={(tab) => setActiveTab(tab)}
       />
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        courses={activeSnapshot?.courses ?? []}
+        faculty={faculty}
+        onNavigate={(tab) => setActiveTab(tab as TabKey)}
+      />
+
+      <AssistantChatbot programId={selectedProgramId || undefined} />
 
       <ToastStack
         messages={toasts}
