@@ -201,3 +201,73 @@ export interface SnapshotDetailDTO extends SnapshotSummaryDTO {
   edges: DependencyEdge[];
   analysis: GraphAnalysisReport;
 }
+
+export type Weekday = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT';
+
+export interface FacultyDTO {
+  id: string;
+  programId: string;
+  employeeId: string;
+  name: string;
+  email: string;
+  department: string;
+  designation: string;
+  subjects: string[];
+  maxHoursPerWeek: number;
+  availability: Weekday[];
+  avatarColor: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TimeSlotSpec {
+  id: string;
+  label: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface TimetableEntry {
+  day: Weekday;
+  slotId: string;
+  courseCode: string;
+  courseTitle: string;
+  facultyId: string | null;
+  facultyName: string;
+  room: string;
+  sessionType: 'LECTURE' | 'LAB' | 'SEMINAR';
+}
+
+export interface UnplacedSession {
+  courseCode: string;
+  courseTitle: string;
+  reason: string;
+}
+
+export interface TimetableGenerationResult {
+  entries: TimetableEntry[];
+  unplaced: UnplacedSession[];
+  facultyHours: Record<string, number>;
+  totalSessionsRequested: number;
+  totalSessionsPlaced: number;
+  hasConflicts: boolean;
+}
+
+export interface TimetableDTO {
+  id: string;
+  programId: string;
+  programCode?: string;
+  semester: number;
+  title: string;
+  days: Weekday[];
+  slots: TimeSlotSpec[];
+  rooms: string[];
+  entries: TimetableEntry[];
+  unplaced: UnplacedSession[];
+  facultyHours: Record<string, number>;
+  totalSessionsRequested: number;
+  totalSessionsPlaced: number;
+  hasConflicts: boolean;
+  generatedAt: string;
+  generatedBy?: { id: string; name: string; email: string } | null;
+}

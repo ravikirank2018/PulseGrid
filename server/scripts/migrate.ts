@@ -5,8 +5,10 @@ import {
   AuditLogModel,
   ChangeProposalModel,
   CurriculumSnapshotModel,
+  FacultyModel,
   MigrationRecordModel,
   ProgramModel,
+  TimetableModel,
   UserModel,
 } from '../models.js';
 
@@ -49,6 +51,17 @@ const MIGRATIONS: MigrationStep[] = [
         { programId: 1, status: 1, versionNumber: -1 },
         { name: 'idx_snapshot_program_status_version' }
       );
+    },
+  },
+  {
+    id: '003_add_faculty_and_timetable_indexes',
+    description:
+      'Synchronize unique and cohort query indexes for faculty assignments and generated weekly timetables.',
+    up: async () => {
+      await Promise.all([
+        FacultyModel.syncIndexes(),
+        TimetableModel.syncIndexes(),
+      ]);
     },
   },
 ];

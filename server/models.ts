@@ -5,7 +5,11 @@ import type {
   ProposalOperation,
   ProposalStatus,
   SnapshotStatus,
+  TimeSlotSpec,
+  TimetableEntry,
+  UnplacedSession,
   UserRole,
+  Weekday,
 } from '../shared/types.js';
 
 export interface IUser {
@@ -408,6 +412,115 @@ export const AuditLogModel =
   (mongoose.models.AuditLog as mongoose.Model<IAuditLog>) ||
   mongoose.model<IAuditLog>('AuditLog', AuditLogSchema);
 
+export interface IFaculty {
+  _id: Types.ObjectId;
+  programId: Types.ObjectId;
+  employeeId: string;
+  name: string;
+  email: string;
+  department: string;
+  designation: string;
+  subjects: string[];
+  maxHoursPerWeek: number;
+  availability: Weekday[];
+  avatarColor: string;
+  createdBy: Types.ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const FacultySchema = new Schema<IFaculty>(
+  {
+    programId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Program',
+      required: true,
+      index: true,
+    },
+    employeeId: {
+      type: String,
+      required: true,
+      uppercase: true,
+      trim: true,
+    },
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, lowercase: true, trim: true },
+    department: { type: String, required: true, trim: true },
+    designation: { type: String, default: 'Assistant Professor', trim: true },
+    subjects: { type: [String], default: [] },
+    maxHoursPerWeek: { type: Number, default: 16, min: 1, max: 40 },
+    availability: {
+      type: [String],
+      enum: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+      default: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+    },
+    avatarColor: { type: String, default: '#d8ccf8', trim: true },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  },
+  { timestamps: true }
+);
+
+FacultySchema.index({ programId: 1, employeeId: 1 }, { unique: true });
+
+export interface ITimetable {
+  _id: Types.ObjectId;
+  programId: Types.ObjectId;
+  semester: number;
+  title: string;
+  days: Weekday[];
+  slots: TimeSlotSpec[];
+  rooms: string[];
+  entries: TimetableEntry[];
+  unplaced: UnplacedSession[];
+  facultyHours: Record<string, number>;
+  totalSessionsRequested: number;
+  totalSessionsPlaced: number;
+  hasConflicts: boolean;
+  generatedBy: Types.ObjectId;
+  generatedAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const TimetableSchema = new Schema<ITimetable>(
+  {
+    programId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Program',
+      required: true,
+      index: true,
+    },
+    semester: { type: Number, required: true, min: 1, max: 12 },
+    title: { type: String, required: true, trim: true },
+    days: {
+      type: [String],
+      enum: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+      default: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+    },
+    slots: { type: Schema.Types.Mixed, default: [] },
+    rooms: { type: [String], default: [] },
+    entries: { type: Schema.Types.Mixed, default: [] },
+    unplaced: { type: Schema.Types.Mixed, default: [] },
+    facultyHours: { type: Schema.Types.Mixed, default: {} },
+    totalSessionsRequested: { type: Number, default: 0 },
+    totalSessionsPlaced: { type: Number, default: 0 },
+    hasConflicts: { type: Boolean, default: false },
+    generatedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    generatedAt: { type: Date, default: Date.now },
+  },
+  { timestamps: true }
+);
+
+TimetableSchema.index({ programId: 1, semester: 1, generatedAt: -1 });
+
 export const MigrationRecordModel =
   (mongoose.models.MigrationRecord as mongoose.Model<IMigrationRecord>) ||
   mongoose.model<IMigrationRecord>('MigrationRecord', MigrationRecordSchema);
+
+export const FacultyModel =
+  (mongoose.models.Faculty as mongoose.Model<IFaculty>) ||
+  mongoose.model<IFaculty>('Faculty', FacultySchema);
+
+export const TimetableModel =
+  (mongoose.models.Timetable as mongoose.Model<ITimetable>) ||
+  mongoose.model<ITimetable>('Timetable', TimetableSchema);

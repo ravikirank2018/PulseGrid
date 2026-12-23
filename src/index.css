@@ -10,7 +10,7 @@
   body {
     height: 100%;
     font-family: var(--font-sans);
-    background-color: #f8fafc;
+    background-color: #ffffff;
     color: #0f172a;
   }
 
@@ -21,7 +21,6 @@
   }
 }
 
-/* Subtle custom scrollbars for data tables and graph panes */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -38,4 +37,15 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
+}
+
+@media print {
+  header,
+  nav,
+  button {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
 }

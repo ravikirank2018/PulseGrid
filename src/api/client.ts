@@ -2,11 +2,14 @@ import type {
   CourseNode,
   CurriculumDiff,
   DependencyEdge,
+  FacultyDTO,
   ProposalOperation,
   RemovalImpactReport,
   SnapshotDetailDTO,
   SnapshotSummaryDTO,
+  TimetableDTO,
   UserRole,
+  Weekday,
 } from '@shared/types';
 
 export interface AuthUser {
@@ -388,4 +391,73 @@ export const api = {
     const s = qs.toString();
     return request<{ logs: AuditLogDTO[] }>(`/audit${s ? `?${s}` : ''}`);
   },
+
+  listFaculty: (programId?: string) =>
+    request<{ faculty: FacultyDTO[] }>(
+      programId
+        ? `/faculty?programId=${encodeURIComponent(programId)}`
+        : '/faculty'
+    ),
+
+  createFaculty: (payload: {
+    programId: string;
+    employeeId: string;
+    name: string;
+    email: string;
+    department: string;
+    designation: string;
+    subjects: string[];
+    maxHoursPerWeek: number;
+    availability: Weekday[];
+    avatarColor?: string;
+  }) =>
+    request<{ faculty: FacultyDTO }>('/faculty', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateFaculty: (
+    id: string,
+    payload: Partial<{
+      name: string;
+      email: string;
+      department: string;
+      designation: string;
+      subjects: string[];
+      maxHoursPerWeek: number;
+      availability: Weekday[];
+    }>
+  ) =>
+    request<{ faculty: FacultyDTO }>(`/faculty/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteFaculty: (id: string) =>
+    request<{ ok: boolean }>(`/faculty/${id}`, { method: 'DELETE' }),
+
+  listTimetables: (programId?: string, semester?: number) => {
+    const qs = new URLSearchParams();
+    if (programId) qs.set('programId', programId);
+    if (semester !== undefined) qs.set('semester', String(semester));
+    const s = qs.toString();
+    return request<{ timetables: TimetableDTO[] }>(`/timetables${s ? `?${s}` : ''}`);
+  },
+
+  generateTimetable: (payload: {
+    programId: string;
+    snapshotId?: string;
+    semester: number;
+    title?: string;
+    days?: Weekday[];
+    rooms?: string[];
+    respectOtherSemesters?: boolean;
+  }) =>
+    request<{ timetable: TimetableDTO }>('/timetables/generate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteTimetable: (id: string) =>
+    request<{ ok: boolean }>(`/timetables/${id}`, { method: 'DELETE' }),
 };

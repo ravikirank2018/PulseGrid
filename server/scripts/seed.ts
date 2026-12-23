@@ -6,13 +6,27 @@ import {
   AuditLogModel,
   ChangeProposalModel,
   CurriculumSnapshotModel,
+  FacultyModel,
   type IUser,
   ProgramModel,
+  TimetableModel,
   UserModel,
 } from '../models.js';
 import { computeSnapshotHash } from '../utils/hash.js';
 import { runMigrations } from './migrate.js';
-import type { CourseNode, DependencyEdge, UserRole } from '../../shared/types.js';
+import {
+  DEFAULT_ROOMS,
+  DEFAULT_TIME_SLOTS,
+  DEFAULT_WEEKDAYS,
+  generateTimetable,
+} from '../../shared/timetable.js';
+import type {
+  CourseNode,
+  DependencyEdge,
+  TimetableEntry,
+  UserRole,
+  Weekday,
+} from '../../shared/types.js';
 
 interface SeedUserSpec {
   email: string;
@@ -255,11 +269,77 @@ const DS_EDGES_V1: DependencyEdge[] = [
   { prerequisiteCode: 'DS401', courseCode: 'DS499', type: 'PREREQUISITE' },
 ];
 
+const GIT_COURSES: CourseNode[] = [
+  // Semester 1
+  { code: 'MA101', title: 'Engineering Mathematics I', credits: 4, semester: 1, category: 'FOUNDATION', department: 'Mathematics', description: 'Differential calculus, matrices, and eigenvalues for engineers.' },
+  { code: 'PH101', title: 'Applied Physics', credits: 3, semester: 1, category: 'FOUNDATION', department: 'Physics', description: 'Optics, semiconductors, and quantum fundamentals.' },
+  { code: 'CS111', title: 'C Programming & Problem Solving', credits: 4, semester: 1, category: 'CORE', department: 'CSE', description: 'Structured programming, pointers, memory, and algorithmic thinking.' },
+  { code: 'EC101', title: 'Digital Logic & Circuits', credits: 3, semester: 1, category: 'CORE', department: 'ECE', description: 'Boolean algebra, logic gates, combinational and sequential circuits.' },
+  // Semester 2
+  { code: 'MA102', title: 'Discrete Mathematics', credits: 4, semester: 2, category: 'FOUNDATION', department: 'Mathematics', description: 'Logic, graphs, combinatorics, and recurrence relations.' },
+  { code: 'CS121', title: 'Data Structures & Lab', credits: 4, semester: 2, category: 'CORE', department: 'CSE', description: 'Stacks, queues, trees, heaps, graphs, and hands-on lab sessions.' },
+  { code: 'CS122', title: 'Object-Oriented Programming', credits: 3, semester: 2, category: 'CORE', department: 'CSE', description: 'Classes, polymorphism, generics, and design patterns in Java.' },
+  { code: 'HS102', title: 'Technical Communication', credits: 2, semester: 2, category: 'ELECTIVE', department: 'Humanities', description: 'Engineering writing, documentation, and presentation skills.' },
+  // Semester 3
+  { code: 'CS211', title: 'Design & Analysis of Algorithms', credits: 4, semester: 3, category: 'CORE', department: 'CSE', description: 'Divide-and-conquer, greedy, DP, and NP-completeness.' },
+  { code: 'CS212', title: 'Database Management Systems & Lab', credits: 4, semester: 3, category: 'CORE', department: 'CSE', description: 'SQL, normalization, indexing, ACID transactions, and NoSQL lab.' },
+  { code: 'CS213', title: 'Operating Systems', credits: 4, semester: 3, category: 'CORE', department: 'CSE', description: 'Scheduling, concurrency, deadlocks, paging, and filesystems.' },
+  { code: 'CS214', title: 'Computer Organization', credits: 3, semester: 3, category: 'CORE', department: 'CSE', description: 'ISA, pipelining, caches, and microarchitecture.' },
+  // Semester 4
+  { code: 'CS221', title: 'Computer Networks', credits: 4, semester: 4, category: 'CORE', department: 'CSE', description: 'OSI/TCP-IP, routing, congestion control, and socket programming.' },
+  { code: 'CS222', title: 'Software Engineering', credits: 3, semester: 4, category: 'CORE', department: 'CSE', description: 'Agile workflows, testing, architecture, and CI/CD.' },
+  { code: 'CS223', title: 'Machine Learning & Lab', credits: 4, semester: 4, category: 'ELECTIVE', department: 'AI & DS', description: 'Regression, trees, neural nets, evaluation metrics, and Python lab.' },
+  { code: 'CS299', title: 'Mini Project & Seminar', credits: 3, semester: 4, category: 'CAPSTONE', department: 'CSE', description: 'Team capstone delivering a tested full-stack software system.' },
+];
+
+const GIT_EDGES: DependencyEdge[] = [
+  { prerequisiteCode: 'MA101', courseCode: 'MA102', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'CS111', courseCode: 'CS121', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'CS111', courseCode: 'CS122', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'EC101', courseCode: 'CS214', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'CS121', courseCode: 'CS211', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'MA102', courseCode: 'CS211', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'CS121', courseCode: 'CS212', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'CS121', courseCode: 'CS213', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'CS214', courseCode: 'CS213', type: 'COREQUISITE' },
+  { prerequisiteCode: 'CS213', courseCode: 'CS221', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'CS122', courseCode: 'CS222', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'MA102', courseCode: 'CS223', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'CS211', courseCode: 'CS223', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'CS212', courseCode: 'CS299', type: 'PREREQUISITE' },
+  { prerequisiteCode: 'CS222', courseCode: 'CS299', type: 'COREQUISITE' },
+];
+
+interface SeedFacultySpec {
+  employeeId: string;
+  name: string;
+  email: string;
+  department: string;
+  designation: string;
+  subjects: string[];
+  maxHoursPerWeek: number;
+  availability: Weekday[];
+  avatarColor: string;
+}
+
+const GIT_FACULTY: SeedFacultySpec[] = [
+  { employeeId: 'GIT-F01', name: 'Dr. Aarav Sharma', email: 'aarav.sharma@greenfield.edu', department: 'Mathematics', designation: 'Professor', subjects: ['MA101', 'MA102'], maxHoursPerWeek: 16, availability: ['MON', 'TUE', 'WED', 'THU', 'FRI'], avatarColor: '#d8ccf8' },
+  { employeeId: 'GIT-F02', name: 'Prof. Meera Iyer', email: 'meera.iyer@greenfield.edu', department: 'Physics', designation: 'Associate Professor', subjects: ['PH101', 'HS102'], maxHoursPerWeek: 14, availability: ['MON', 'TUE', 'WED', 'THU', 'FRI'], avatarColor: '#fde68a' },
+  { employeeId: 'GIT-F03', name: 'Dr. Rohan Kulkarni', email: 'rohan.kulkarni@greenfield.edu', department: 'CSE', designation: 'Professor', subjects: ['CS111', 'CS121'], maxHoursPerWeek: 16, availability: ['MON', 'TUE', 'WED', 'THU', 'FRI'], avatarColor: '#f9c6cf' },
+  { employeeId: 'GIT-F04', name: 'Prof. Kavita Rao', email: 'kavita.rao@greenfield.edu', department: 'ECE', designation: 'Assistant Professor', subjects: ['EC101', 'CS214'], maxHoursPerWeek: 16, availability: ['MON', 'TUE', 'WED', 'THU', 'FRI'], avatarColor: '#cde7d8' },
+  { employeeId: 'GIT-F05', name: 'Dr. Vikram Menon', email: 'vikram.menon@greenfield.edu', department: 'CSE', designation: 'Professor', subjects: ['CS211', 'CS213'], maxHoursPerWeek: 16, availability: ['MON', 'TUE', 'WED', 'THU', 'FRI'], avatarColor: '#bfdbfe' },
+  { employeeId: 'GIT-F06', name: 'Prof. Ananya Deshmukh', email: 'ananya.d@greenfield.edu', department: 'CSE', designation: 'Associate Professor', subjects: ['CS122', 'CS212'], maxHoursPerWeek: 16, availability: ['MON', 'TUE', 'WED', 'THU', 'FRI'], avatarColor: '#d8ccf8' },
+  { employeeId: 'GIT-F07', name: 'Dr. Siddharth Nair', email: 'siddharth.nair@greenfield.edu', department: 'AI & DS', designation: 'Assistant Professor', subjects: ['CS223', 'CS221'], maxHoursPerWeek: 16, availability: ['MON', 'TUE', 'WED', 'THU', 'FRI'], avatarColor: '#fde68a' },
+  { employeeId: 'GIT-F08', name: 'Prof. Neha Gupta', email: 'neha.gupta@greenfield.edu', department: 'CSE', designation: 'Assistant Professor', subjects: ['CS222', 'CS299'], maxHoursPerWeek: 14, availability: ['MON', 'TUE', 'WED', 'THU', 'FRI'], avatarColor: '#f9c6cf' },
+];
+
 export async function runSeed(): Promise<{
   usersCreated: number;
   programsCreated: number;
   snapshotsCreated: number;
   proposalsCreated: number;
+  facultyCreated: number;
+  timetablesCreated: number;
 }> {
   await runMigrations();
 
@@ -309,6 +389,8 @@ export async function runSeed(): Promise<{
   let programsCreated = 0;
   let snapshotsCreated = 0;
   let proposalsCreated = 0;
+  let facultyCreated = 0;
+  let timetablesCreated = 0;
 
   // --- Program 1: B.S. Computer Science ---
   let csProgram = await ProgramModel.findOne({ code: 'CS-BS' });
@@ -554,7 +636,128 @@ export async function runSeed(): Promise<{
     });
   }
 
-  return { usersCreated, programsCreated, snapshotsCreated, proposalsCreated };
+  // --- College Showcase: Greenfield Institute of Technology (B.Tech CSE) ---
+  let gitProgram = await ProgramModel.findOne({ code: 'GIT-CSE' });
+  if (!gitProgram) {
+    gitProgram = await ProgramModel.create({
+      code: 'GIT-CSE',
+      name: 'Greenfield Institute — B.Tech CSE',
+      department: 'Computer Science & Engineering',
+      degreeLevel: 'Undergraduate',
+      description:
+        'Complete 4-semester college curriculum with full subject set, faculty roster, prerequisite graph, and generated weekly timetables.',
+      adminEmail: 'hod.cse@greenfield.edu',
+      maxCreditsPerSemester: 21,
+      revision: 1,
+      createdBy: admin._id,
+    });
+    programsCreated += 1;
+  }
+
+  let gitSnap = await CurriculumSnapshotModel.findOne({
+    programId: gitProgram._id,
+    versionNumber: 1,
+  });
+  if (!gitSnap) {
+    const hash = computeSnapshotHash({
+      courses: GIT_COURSES,
+      edges: GIT_EDGES,
+      maxCreditsPerSemester: 21,
+    });
+    gitSnap = await CurriculumSnapshotModel.create({
+      programId: gitProgram._id,
+      versionNumber: 1,
+      label: 'Academic Year 2026-27 Curriculum',
+      status: 'DRAFT',
+      revision: 1,
+      maxCreditsPerSemester: 21,
+      courses: GIT_COURSES,
+      edges: GIT_EDGES,
+      contentHash: hash,
+      parentSnapshotId: null,
+      createdBy: author._id,
+    });
+    snapshotsCreated += 1;
+  }
+
+  const gitFacultyDocs: Array<{
+    id: string;
+    name: string;
+    subjects: string[];
+    maxHoursPerWeek: number;
+    availability: Weekday[];
+  }> = [];
+
+  for (const spec of GIT_FACULTY) {
+    let f = await FacultyModel.findOne({
+      programId: gitProgram._id,
+      employeeId: spec.employeeId,
+    });
+    if (!f) {
+      f = await FacultyModel.create({
+        programId: gitProgram._id,
+        ...spec,
+        createdBy: admin._id,
+      });
+      facultyCreated += 1;
+    }
+    gitFacultyDocs.push({
+      id: f._id.toString(),
+      name: f.name,
+      subjects: f.subjects,
+      maxHoursPerWeek: f.maxHoursPerWeek,
+      availability: f.availability,
+    });
+  }
+
+  // Generate real conflict-free weekly timetables for Semesters 1–4.
+  const accumulatedEntries: TimetableEntry[] = [];
+  for (const sem of [1, 2, 3, 4]) {
+    const existingTt = await TimetableModel.findOne({
+      programId: gitProgram._id,
+      semester: sem,
+    }).lean();
+    if (existingTt) {
+      accumulatedEntries.push(...(existingTt.entries ?? []));
+      continue;
+    }
+    const gen = generateTimetable({
+      courses: GIT_COURSES,
+      semester: sem,
+      faculty: gitFacultyDocs,
+      days: DEFAULT_WEEKDAYS,
+      slots: DEFAULT_TIME_SLOTS,
+      rooms: DEFAULT_ROOMS,
+      existingEntries: accumulatedEntries,
+    });
+    await TimetableModel.create({
+      programId: gitProgram._id,
+      semester: sem,
+      title: `Greenfield CSE — Semester ${sem} Timetable`,
+      days: DEFAULT_WEEKDAYS,
+      slots: DEFAULT_TIME_SLOTS,
+      rooms: DEFAULT_ROOMS,
+      entries: gen.entries,
+      unplaced: gen.unplaced,
+      facultyHours: gen.facultyHours,
+      totalSessionsRequested: gen.totalSessionsRequested,
+      totalSessionsPlaced: gen.totalSessionsPlaced,
+      hasConflicts: gen.hasConflicts,
+      generatedBy: admin._id,
+      generatedAt: new Date(),
+    });
+    accumulatedEntries.push(...gen.entries);
+    timetablesCreated += 1;
+  }
+
+  return {
+    usersCreated,
+    programsCreated,
+    snapshotsCreated,
+    proposalsCreated,
+    facultyCreated,
+    timetablesCreated,
+  };
 }
 
 const isDirectRun =

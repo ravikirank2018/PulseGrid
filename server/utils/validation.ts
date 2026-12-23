@@ -132,3 +132,43 @@ export const ReviewProposalSchema = z.object({
 export const UpdateUserRoleSchema = z.object({
   role: z.enum(['AUTHOR', 'REVIEWER', 'ADMIN']),
 });
+
+export const WeekdaySchema = z.enum(['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']);
+
+export const CreateFacultySchema = z.object({
+  programId: z.string().trim().min(1),
+  employeeId: z
+    .string()
+    .trim()
+    .min(2)
+    .max(24)
+    .regex(/^[A-Za-z0-9-]+$/, 'Employee ID must contain letters, digits, or hyphens'),
+  name: z.string().trim().min(2).max(120),
+  email: z.string().trim().email(),
+  department: z.string().trim().min(2).max(80),
+  designation: z.string().trim().min(2).max(80).default('Assistant Professor'),
+  subjects: z.array(z.string().trim().min(2).max(20)).default([]),
+  maxHoursPerWeek: z.number().int().min(1).max(40).default(16),
+  availability: z.array(WeekdaySchema).min(1).default(['MON', 'TUE', 'WED', 'THU', 'FRI']),
+  avatarColor: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional()
+    .default('#d8ccf8'),
+});
+
+export const UpdateFacultySchema = CreateFacultySchema.omit({
+  programId: true,
+  employeeId: true,
+}).partial();
+
+export const GenerateTimetableSchema = z.object({
+  programId: z.string().trim().min(1),
+  snapshotId: z.string().trim().optional(),
+  semester: z.number().int().min(1).max(12),
+  title: z.string().trim().min(2).max(120).optional(),
+  days: z.array(WeekdaySchema).min(1).max(6).optional(),
+  rooms: z.array(z.string().trim().min(1).max(40)).min(1).max(30).optional(),
+  respectOtherSemesters: z.boolean().optional().default(true),
+});

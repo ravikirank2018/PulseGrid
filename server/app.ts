@@ -12,6 +12,8 @@ import { programsRouter } from './routes/programs.js';
 import { snapshotsRouter } from './routes/snapshots.js';
 import { proposalsRouter } from './routes/proposals.js';
 import { auditRouter } from './routes/audit.js';
+import { facultyRouter } from './routes/faculty.js';
+import { timetablesRouter } from './routes/timetables.js';
 import { isAppError } from './utils/errors.js';
 
 export function createApp() {
@@ -49,6 +51,8 @@ export function createApp() {
   app.use('/api/snapshots', snapshotsRouter);
   app.use('/api/proposals', proposalsRouter);
   app.use('/api/audit', auditRouter);
+  app.use('/api/faculty', facultyRouter);
+  app.use('/api/timetables', timetablesRouter);
 
   app.use('/api/*', (_req, res) => {
     res.status(404).json({

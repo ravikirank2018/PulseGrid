@@ -1,23 +1,27 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Activity,
   AlertTriangle,
   BookOpen,
+  CalendarDays,
   CheckCircle2,
-  GitBranch,
-  GitCompare,
-  GitPullRequest,
-  History,
+  ChevronDown,
+  ChevronRight,
   Lock,
   LogOut,
   Menu,
   Plus,
-  Shield,
+  Search,
   ShieldCheck,
-  Trash2,
+  Users,
   X,
 } from 'lucide-react';
-import type { SnapshotDetailDTO, SnapshotSummaryDTO } from '@shared/types';
+import type {
+  FacultyDTO,
+  SnapshotDetailDTO,
+  SnapshotSummaryDTO,
+  TimetableDTO,
+} from '@shared/types';
 import {
   api,
   ApiClientError,
@@ -34,11 +38,15 @@ import { SnapshotDiffView } from './components/SnapshotDiffView';
 import { ProposalsView } from './components/ProposalsView';
 import { AuditLogView } from './components/AuditLogView';
 import { UsersAdminView } from './components/UsersAdminView';
+import { FacultyView } from './components/FacultyView';
+import { TimetableView } from './components/TimetableView';
 import { ToastStack, type ToastMessage } from './components/Toast';
 
 type TabKey =
   | 'overview'
   | 'courses'
+  | 'faculty'
+  | 'timetable'
   | 'impact'
   | 'snapshots'
   | 'proposals'
@@ -57,13 +65,20 @@ export default function App() {
   const [activeSnapshot, setActiveSnapshot] =
     useState<SnapshotDetailDTO | null>(null);
   const [proposals, setProposals] = useState<ProposalDTO[]>([]);
+  const [faculty, setFaculty] = useState<FacultyDTO[]>([]);
+  const [timetables, setTimetables] = useState<TimetableDTO[]>([]);
 
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [selectedCourse, setSelectedCourse] = useState<string | null>(null);
+  const [expandedCourseCode, setExpandedCourseCode] = useState<string | null>(
+    null
+  );
+  const [overviewSearch, setOverviewSearch] = useState('');
+  const [overviewSemFilter, setOverviewSemFilter] = useState<string>('');
+  const [overviewSort, setOverviewSort] = useState<'semester' | 'code' | 'credits'>('semester');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [showNewProgram, setShowNewProgram] = useState(false);
-  const [showGuide, setShowGuide] = useState(true);
   const [newProgram, setNewProgram] = useState({
     code: '',
     name: '',
@@ -121,7 +136,7 @@ export default function App() {
           'error',
           err instanceof ApiClientError
             ? err.message
-            : 'Failed to load snapshot details.'
+            : 'Failed to load curriculum details.'
         );
       }
     },
@@ -133,12 +148,16 @@ export default function App() {
       if (!programId) return;
       setLoadingWorkspace(true);
       try {
-        const [snapRes, propRes] = await Promise.all([
+        const [snapRes, propRes, facRes, ttRes] = await Promise.all([
           api.listSnapshots(programId),
           api.listProposals(programId),
+          api.listFaculty(programId),
+          api.listTimetables(programId),
         ]);
         setSnapshots(snapRes.snapshots);
         setProposals(propRes.proposals);
+        setFaculty(facRes.faculty);
+        setTimetables(ttRes.timetables);
 
         const targetSnap =
           (preferredSnapId &&
@@ -166,10 +185,13 @@ export default function App() {
       try {
         const res = await api.listPrograms();
         setPrograms(res.programs);
+        // Prefer Greenfield Institute showcase college on first load if present.
+        const gitDefault = res.programs.find((p) => p.code === 'GIT-CSE')?.id;
         const nextId =
           (preferredProgramId &&
             res.programs.find((p) => p.id === preferredProgramId)?.id) ||
           selectedProgramId ||
+          gitDefault ||
           res.programs[0]?.id ||
           '';
         if (nextId) {
@@ -204,6 +226,8 @@ export default function App() {
       setSnapshots([]);
       setActiveSnapshot(null);
       setProposals([]);
+      setFaculty([]);
+      setTimetables([]);
     }
   }
 
@@ -218,14 +242,14 @@ export default function App() {
       });
       pushToast(
         'success',
-        `Created editable draft snapshot v${res.snapshot.versionNumber}.`
+        `Created editable edition ${res.snapshot.versionNumber}.`
       );
       await loadProgramWorkspace(selectedProgramId, res.snapshot.id);
       setActiveTab('courses');
     } catch (err) {
       pushToast(
         'error',
-        err instanceof ApiClientError ? err.message : 'Could not create draft.'
+        err instanceof ApiClientError ? err.message : 'Could not create edition.'
       );
     }
   }
@@ -239,7 +263,7 @@ export default function App() {
       setActiveSnapshot(res.snapshot);
       pushToast(
         'success',
-        `Snapshot v${res.snapshot.versionNumber} is now APPROVED & immutable (SHA-256 locked).`
+        `Edition ${res.snapshot.versionNumber} is now APPROVED & locked.`
       );
       await loadProgramWorkspace(selectedProgramId, res.snapshot.id);
     } catch (err) {
@@ -256,12 +280,12 @@ export default function App() {
       if (res.verification.intact) {
         pushToast(
           'success',
-          `SHA-256 integrity verified: ${res.verification.computedHash.slice(0, 16)}… matches stored hash.`
+          `Integrity verified: snapshot hash matches stored record.`
         );
       } else {
         pushToast(
           'error',
-          'HASH MISMATCH: snapshot content does not match its recorded SHA-256 digest!'
+          'Integrity mismatch: snapshot content does not match its recorded hash!'
         );
       }
     } catch (err) {
@@ -302,10 +326,40 @@ export default function App() {
     }
   }
 
+  const overviewCourses = useMemo(() => {
+    const list = activeSnapshot?.courses ?? [];
+    const q = overviewSearch.trim().toLowerCase();
+    return [...list]
+      .filter((c) => {
+        if (overviewSemFilter && String(c.semester) !== overviewSemFilter) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          c.code.toLowerCase().includes(q) ||
+          c.title.toLowerCase().includes(q) ||
+          c.department.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        if (overviewSort === 'code') return a.code.localeCompare(b.code);
+        if (overviewSort === 'credits') return b.credits - a.credits;
+        return a.semester - b.semester || a.code.localeCompare(b.code);
+      });
+  }, [activeSnapshot, overviewSearch, overviewSemFilter, overviewSort]);
+
+  const overviewSemesters = useMemo(
+    () =>
+      [...new Set((activeSnapshot?.courses ?? []).map((c) => c.semester))].sort(
+        (a, b) => a - b
+      ),
+    [activeSnapshot]
+  );
+
   if (authChecking) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Initializing CURRICULUM OS…
+      <div className="flex min-h-screen items-center justify-center bg-white text-sm text-slate-500">
+        Loading CURRICULUM OS…
       </div>
     );
   }
@@ -321,83 +375,169 @@ export default function App() {
   }
 
   const pendingCount = proposals.filter((p) => p.status === 'IN_REVIEW').length;
-  const navItems: Array<{
-    key: TabKey;
-    label: string;
-    icon: typeof Activity;
-    badge?: number;
-  }> = [
-    { key: 'overview', label: 'Overview & Graph', icon: GitBranch },
-    { key: 'courses', label: 'Courses & Edges', icon: BookOpen },
-    { key: 'impact', label: 'Impact Simulator', icon: Trash2 },
-    { key: 'snapshots', label: 'Snapshots & Diff', icon: GitCompare },
-    {
-      key: 'proposals',
-      label: 'Proposals',
-      icon: GitPullRequest,
-      badge: pendingCount || undefined,
-    },
-    { key: 'audit', label: 'Audit Log', icon: History },
+  const navItems: Array<{ key: TabKey; label: string; badge?: number }> = [
+    { key: 'overview', label: 'Overview' },
+    { key: 'courses', label: 'Courses' },
+    { key: 'faculty', label: 'Faculty' },
+    { key: 'timetable', label: 'Timetable' },
+    { key: 'impact', label: 'Impact' },
+    { key: 'snapshots', label: 'Snapshots' },
+    { key: 'proposals', label: 'Proposals', badge: pendingCount || undefined },
+    { key: 'audit', label: 'Audit' },
     ...(user.role === 'ADMIN'
-      ? [{ key: 'users' as TabKey, label: 'Users & Roles', icon: Shield }]
+      ? [{ key: 'users' as TabKey, label: 'Users' }]
       : []),
   ];
 
   const activeProgram =
     programs.find((p) => p.id === selectedProgramId) ?? null;
-
   const selectedCourseObj =
     selectedCourse && activeSnapshot
       ? activeSnapshot.courses.find((c) => c.code === selectedCourse) ?? null
       : null;
 
+  const userInitials = user.name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((n) => n[0]?.toUpperCase())
+    .join('');
+
+  const totalWeeklyClasses = timetables.reduce(
+    (sum, t) => sum + t.totalSessionsPlaced,
+    0
+  );
+
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      {/* Sidebar (desktop) */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-900 text-slate-100 transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <div className="flex h-16 items-center justify-between border-b border-slate-800 px-5">
-          <div>
-            <div className="text-sm font-bold tracking-[0.12em] text-white">
-              CURRICULUM OS
-            </div>
-            <div className="text-[11px] text-slate-400">
-              {user.role.charAt(0) + user.role.slice(1).toLowerCase()} Workspace
-            </div>
-          </div>
+    <div className="min-h-screen bg-white text-slate-900">
+      {/* === FLOATING SAGE-GREEN PILL HEADER NAVBAR (matches reference UI) === */}
+      <header className="sticky top-0 z-30 bg-white/95 px-3 pt-3 pb-2 backdrop-blur sm:px-6">
+        <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-3 rounded-3xl bg-[#d8e4c5] px-4 py-2.5 sm:px-6">
+          {/* Left: Clean bold wordmark */}
           <button
             type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 lg:hidden"
+            onClick={() => setActiveTab('overview')}
+            className="shrink-0 text-left text-sm font-black tracking-wide text-slate-950 sm:text-base"
           >
-            <X className="h-4 w-4" />
+            CURRICULUM OS
           </button>
-        </div>
 
-        {/* Program selector */}
-        <div className="border-b border-slate-800 p-4">
-          <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-            <span>Degree Program</span>
+          {/* Center: Pill navigation links */}
+          <nav
+            aria-label="Primary navigation"
+            className="hidden items-center gap-1 lg:flex"
+          >
+            {navItems.map((item) => {
+              const active = activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setActiveTab(item.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-neutral-950 text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-black/5 hover:text-slate-950'
+                  }`}
+                >
+                  {item.label}
+                  {item.badge !== undefined && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                        active
+                          ? 'bg-white/25 text-white'
+                          : 'bg-white text-slate-900'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right: User profile pill + Sign out + mobile menu button */}
+          <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-2.5 rounded-full bg-white/60 py-1 pl-1 pr-3 sm:flex">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#fde68a] text-xs font-bold text-slate-900">
+                {userInitials || 'U'}
+              </span>
+              <div className="leading-tight">
+                <div className="text-xs font-bold text-slate-900">
+                  {user.name}
+                </div>
+                <div className="text-[10px] font-medium text-slate-600">
+                  {user.role}
+                </div>
+              </div>
+            </div>
             <button
               type="button"
-              onClick={() => setShowNewProgram(true)}
-              className="inline-flex items-center gap-0.5 text-indigo-400 hover:text-indigo-300"
+              onClick={() => void handleLogout()}
+              title="Sign out"
+              className="rounded-full bg-white/70 p-2 text-slate-700 transition hover:bg-white hover:text-slate-950"
             >
-              <Plus className="h-3 w-3" /> New
+              <LogOut className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="rounded-full bg-white/70 p-2 text-slate-800 lg:hidden"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileMenuOpen ? (
+                <X className="h-4 w-4" />
+              ) : (
+                <Menu className="h-4 w-4" />
+              )}
             </button>
           </div>
+        </div>
+
+        {/* Mobile dropdown nav */}
+        {mobileMenuOpen && (
+          <div className="mx-auto mt-2 max-w-[1360px] rounded-2xl border border-slate-200 bg-white p-2 shadow-lg lg:hidden">
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+              {navItems.map((item) => {
+                const active = activeTab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.key);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`rounded-full px-3 py-2 text-xs font-semibold ${
+                      active
+                        ? 'bg-neutral-950 text-white'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* === SUB-HEADER: Program Picker + Live Status + Actions === */}
+      <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6">
+        <div className="flex flex-wrap items-center gap-2.5">
           <select
             value={selectedProgramId}
             onChange={(e) => {
               const id = e.target.value;
               setSelectedProgramId(id);
               setSelectedCourse(null);
+              setExpandedCourseCode(null);
               void loadProgramWorkspace(id);
             }}
-            className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs font-medium text-white outline-none focus:border-indigo-500"
+            aria-label="Select college or degree program"
+            className="rounded-full border border-slate-200 bg-[#f6f8fa] px-4 py-2 text-xs font-bold text-slate-900 outline-none focus:border-blue-400"
           >
             {programs.map((p) => (
               <option key={p.id} value={p.id}>
@@ -405,547 +545,561 @@ export default function App() {
               </option>
             ))}
           </select>
-        </div>
 
-        {/* Nav */}
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => {
-                  setActiveTab(item.key);
-                  setMobileMenuOpen(false);
-                }}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium transition ${
-                  active
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                </span>
-                {item.badge !== undefined && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      active
-                        ? 'bg-white/20 text-white'
-                        : 'bg-indigo-500/20 text-indigo-300'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* User footer */}
-        <div className="border-t border-slate-800 p-4">
-          <div className="flex items-center justify-between">
-            <div className="min-w-0">
-              <div className="truncate text-xs font-semibold text-white">
-                {user.name}
-              </div>
-              <div className="truncate text-[11px] text-slate-400">
-                {user.role} · {user.email}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              title="Sign out"
-              className="ml-2 rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+          {activeSnapshot && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold ${
+                activeSnapshot.status === 'APPROVED'
+                  ? 'bg-[#def2e6] text-emerald-900'
+                  : 'bg-[#fef3c7] text-amber-900'
+              }`}
             >
-              <LogOut className="h-4 w-4" />
-            </button>
-          </div>
+              {activeSnapshot.status === 'APPROVED' && (
+                <Lock className="h-3 w-3" />
+              )}
+              {activeSnapshot.status === 'APPROVED' ? 'Approved' : 'Draft'}
+            </span>
+          )}
+
           {health && (
-            <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+            <span className="hidden items-center gap-1.5 text-[11px] font-medium text-slate-500 sm:inline-flex">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  health.database.connected ? 'bg-emerald-400' : 'bg-rose-400'
+                  health.database.connected ? 'bg-emerald-500' : 'bg-rose-400'
                 }`}
               />
-              <span>
-                {health.database.mode === 'atlas'
-                  ? 'MongoDB Atlas · Live'
-                  : `MongoDB (${health.database.mode})`}
-              </span>
-            </div>
+              {health.database.mode === 'atlas'
+                ? 'MongoDB Atlas · Live'
+                : `Database: ${health.database.mode}`}
+            </span>
           )}
         </div>
-      </aside>
 
-      {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top bar */}
-        <header className="sticky top-0 z-20 flex h-16 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur lg:px-6">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {activeSnapshot && (
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 lg:hidden"
+              onClick={() => void handleVerifySnapshot(activeSnapshot.id)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              <Menu className="h-4 w-4" />
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              Verify Hash
             </button>
-            <div>
-              <h1 className="text-sm font-bold text-slate-900">
-                {activeSnapshot
-                  ? `${activeSnapshot.programCode} · ${activeSnapshot.label}`
-                  : 'Select or create a program'}
-              </h1>
-              {activeSnapshot && (
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
-                      activeSnapshot.status === 'APPROVED'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {activeSnapshot.status === 'APPROVED' && (
-                      <Lock className="h-2.5 w-2.5" />
-                    )}
-                    {activeSnapshot.status === 'APPROVED' ? 'Approved' : 'Draft'}
-                  </span>
-                  {activeProgram?.adminEmail && (
-                    <a
-                      href={`mailto:${activeProgram.adminEmail}`}
-                      className="hidden text-indigo-600 hover:underline sm:inline"
-                    >
-                      Admin: {activeProgram.adminEmail}
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {activeSnapshot && (
+          )}
+          {activeSnapshot?.status === 'DRAFT' &&
+            (user.role === 'REVIEWER' || user.role === 'ADMIN') && (
               <button
                 type="button"
-                onClick={() => void handleVerifySnapshot(activeSnapshot.id)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                onClick={() => void handleApproveDraft()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
               >
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                Verify Hash
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Approve &amp; Lock
               </button>
             )}
+          <button
+            type="button"
+            onClick={() => setShowNewProgram(true)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-600"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Program
+          </button>
+        </div>
+      </div>
 
-            {activeSnapshot?.status === 'DRAFT' &&
-              (user.role === 'REVIEWER' || user.role === 'ADMIN') && (
-                <button
-                  type="button"
-                  onClick={() => void handleApproveDraft()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Approve &amp; Lock
-                </button>
-              )}
-
-            {activeSnapshot?.status === 'APPROVED' && (
-              <button
-                type="button"
-                onClick={() => void handleCreateDraft(activeSnapshot.id)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Fork Draft
-              </button>
-            )}
+      {/* === MAIN CONTENT === */}
+      <main className="mx-auto w-full max-w-[1360px] px-4 py-6 sm:px-6">
+        {loadingWorkspace && !activeSnapshot ? (
+          <div className="py-20 text-center text-sm text-slate-500">
+            Loading college curriculum…
           </div>
-        </header>
-
-        {/* Main Workspace Body */}
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 lg:p-6">
-          {loadingWorkspace && !activeSnapshot ? (
-            <div className="py-20 text-center text-sm text-slate-500">
-              Loading curriculum snapshot…
-            </div>
-          ) : !activeSnapshot && activeTab !== 'users' && activeTab !== 'audit' ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-20 text-center">
-              <BookOpen className="h-10 w-10 text-slate-300" />
-              <h2 className="mt-3 text-base font-semibold text-slate-800">
-                No degree programs yet
-              </h2>
-              <p className="mt-1 max-w-md text-xs text-slate-500">
-                Create your first degree program to begin mapping courses,
-                prerequisite rules, and approved curriculum baselines.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowNewProgram(true)}
-                className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
-                Create Degree Program
-              </button>
-            </div>
-          ) : (
-            <>
-              {activeTab === 'overview' && activeSnapshot && (
-                <div className="space-y-5">
-                  {/* Compact Quick Start Guide */}
-                  {showGuide && (
-                    <div className="rounded-xl border border-indigo-100 bg-white p-4 shadow-xs">
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <h2 className="text-sm font-semibold text-slate-900">
-                            How to use CURRICULUM OS
-                          </h2>
-                          <p className="mt-0.5 text-xs text-slate-500">
-                            Follow these four steps to manage courses, check prerequisite impact, and approve official degree plans.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setShowGuide(false)}
-                          className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                          aria-label="Hide quick start guide"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </div>
-                      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                        {[
-                          {
-                            step: '1',
-                            title: 'Explore the graph',
-                            desc: 'Click any course below to see its prerequisites and dependent courses.',
-                            tab: 'overview' as TabKey,
-                          },
-                          {
-                            step: '2',
-                            title: 'Add courses & images',
-                            desc: 'Open Courses & Edges to add subjects, cover images, and prerequisite links.',
-                            tab: 'courses' as TabKey,
-                          },
-                          {
-                            step: '3',
-                            title: 'Simulate removals',
-                            desc: 'Check downstream impact before removing a course without altering live data.',
-                            tab: 'impact' as TabKey,
-                          },
-                          {
-                            step: '4',
-                            title: 'Review & approve',
-                            desc: 'Submit changes under Proposals for review and lock approved editions.',
-                            tab: 'proposals' as TabKey,
-                          },
-                        ].map((item) => (
-                          <button
-                            key={item.step}
-                            type="button"
-                            onClick={() => setActiveTab(item.tab)}
-                            className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-left transition hover:border-indigo-300 hover:bg-indigo-50/40"
+        ) : !activeSnapshot && activeTab !== 'users' && activeTab !== 'audit' ? (
+          <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300 bg-[#f6f8fa] px-6 py-20 text-center">
+            <BookOpen className="h-10 w-10 text-slate-300" />
+            <h2 className="mt-3 text-base font-semibold text-slate-800">
+              No degree programs yet
+            </h2>
+            <p className="mt-1 max-w-md text-xs text-slate-500">
+              Create your first college program to manage subjects, faculty, timetables, and prerequisite graphs.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowNewProgram(true)}
+              className="mt-4 rounded-full bg-blue-500 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-600"
+            >
+              + New Program
+            </button>
+          </div>
+        ) : (
+          <>
+            {activeTab === 'overview' && activeSnapshot && (
+              <div className="space-y-6">
+                {/* Bold Page Heading matching reference screenshot */}
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h1 className="text-2xl font-extrabold uppercase tracking-tight text-slate-950 sm:text-3xl">
+                      {activeProgram?.name ?? activeSnapshot.programName}
+                    </h1>
+                    <p className="mt-1 text-sm text-slate-500">
+                      {activeProgram?.description ||
+                        'Manage subjects, assign faculty, generate conflict-free timetables, and track prerequisites.'}
+                      {activeProgram?.adminEmail && (
+                        <>
+                          {' · '}
+                          <a
+                            href={`mailto:${activeProgram.adminEmail}`}
+                            className="font-medium text-blue-600 hover:underline"
                           >
-                            <div className="text-[11px] font-bold text-indigo-600">
-                              STEP {item.step}
-                            </div>
-                            <div className="mt-0.5 text-xs font-semibold text-slate-900">
-                              {item.title}
-                            </div>
-                            <div className="mt-0.5 text-[11px] leading-snug text-slate-600">
-                              {item.desc}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                            {activeProgram.adminEmail}
+                          </a>
+                        </>
+                      )}
+                    </p>
+                  </div>
 
-                  {/* Live Computed KPIs */}
-                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                      <div className="text-[11px] font-medium text-slate-500">
-                        Health Score
-                      </div>
-                      <div className="mt-1 text-2xl font-bold text-slate-900">
-                        {activeSnapshot.analysis.integrityScore}%
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {activeSnapshot.analysis.isDAG
-                          ? 'No circular dependencies'
-                          : 'Circular dependency found'}
-                      </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('faculty')}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#f1f4f6] px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200"
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      Add Faculty
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('timetable')}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#f8df72] px-4 py-2 text-xs font-bold text-slate-900 hover:bg-[#f5d54d]"
+                    >
+                      <CalendarDays className="h-3.5 w-3.5" />
+                      Generate Timetable
+                    </button>
+                  </div>
+                </div>
+
+                {/* === 3 PASTEL KPI CARDS (matches screenshot aesthetic!) === */}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <div className="flex items-center gap-4 rounded-3xl bg-[#f1f4f6] px-6 py-5">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#d8ccf8] text-slate-900">
+                      <BookOpen className="h-6 w-6" />
                     </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                      <div className="text-[11px] font-medium text-slate-500">
-                        Courses
+                    <div>
+                      <div className="text-2xl font-extrabold uppercase tracking-tight text-slate-950">
+                        {activeSnapshot.analysis.nodeCount} Subjects
                       </div>
-                      <div className="mt-1 text-2xl font-bold text-slate-900">
-                        {activeSnapshot.analysis.nodeCount}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {activeSnapshot.analysis.totalCredits} total credits
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                      <div className="text-[11px] font-medium text-slate-500">
-                        Dependency Edges
-                      </div>
-                      <div className="mt-1 text-2xl font-bold text-slate-900">
-                        {activeSnapshot.analysis.edgeCount}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        Max depth: {activeSnapshot.analysis.maxDepth + 1} layers
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                      <div className="text-[11px] font-medium text-slate-500">
-                        Critical Path
-                      </div>
-                      <div className="mt-1 text-2xl font-bold text-indigo-700">
-                        {activeSnapshot.analysis.criticalPathLength}
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-[10px] text-slate-500">
-                        {activeSnapshot.analysis.criticalPath.join(' → ') || 'N/A'}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                      <div className="text-[11px] font-medium text-slate-500">
-                        Violations
-                      </div>
-                      <div className="mt-1 flex items-baseline gap-2">
-                        <span className="text-2xl font-bold text-rose-700">
-                          {activeSnapshot.analysis.errorCount}E
-                        </span>
-                        <span className="text-lg font-bold text-amber-600">
-                          {activeSnapshot.analysis.warningCount}W
-                        </span>
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {pendingCount} pending proposal(s)
+                      <div className="text-sm text-slate-500">
+                        {activeSnapshot.analysis.totalCredits} total credits · Health {activeSnapshot.analysis.integrityScore}%
                       </div>
                     </div>
                   </div>
 
-                  {/* Graph + Inspector */}
-                  <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-                    <div className="xl:col-span-9">
-                      <DependencyGraph
-                        courses={activeSnapshot.courses}
-                        edges={activeSnapshot.edges}
-                        analysis={activeSnapshot.analysis}
-                        selectedCourse={selectedCourse}
-                        onSelectCourse={setSelectedCourse}
-                      />
+                  <div className="flex items-center gap-4 rounded-3xl bg-[#f1f4f6] px-6 py-5">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#fde68a] text-slate-900">
+                      <Users className="h-6 w-6" />
                     </div>
-                    <div className="space-y-4 xl:col-span-3">
-                      {selectedCourseObj ? (
-                        <div className="overflow-hidden rounded-xl border border-indigo-200 bg-white shadow-xs">
-                          {selectedCourseObj.imageUrl && (
-                            <img
-                              src={selectedCourseObj.imageUrl}
-                              alt={selectedCourseObj.title}
-                              className="h-32 w-full object-cover"
-                            />
-                          )}
-                          <div className="p-4">
-                            <div className="flex items-center justify-between">
-                              <span className="font-mono text-sm font-bold text-indigo-700">
-                                {selectedCourseObj.code}
-                              </span>
+                    <div>
+                      <div className="text-2xl font-extrabold uppercase tracking-tight text-slate-950">
+                        {faculty.length} Faculty
+                      </div>
+                      <div className="text-sm text-slate-500">
+                        Active instructors assigned
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 rounded-3xl bg-[#f1f4f6] px-6 py-5">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#f9c6cf] text-slate-900">
+                      <CalendarDays className="h-6 w-6" />
+                    </div>
+                    <div>
+                      <div className="text-2xl font-extrabold uppercase tracking-tight text-slate-950">
+                        {totalWeeklyClasses} Classes
+                      </div>
+                      <div className="text-sm text-slate-500">
+                        {timetables.length} weekly timetable(s) ready
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* === ROUNDED SEARCH + FILTER + SORT + ACCORDION COURSE LIST (matches screenshot!) === */}
+                <div className="rounded-3xl bg-[#f6f8fa] p-4 sm:p-6">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-1 flex-wrap items-center gap-2.5">
+                      <div className="relative min-w-[210px] flex-1 max-w-sm">
+                        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={overviewSearch}
+                          onChange={(e) => setOverviewSearch(e.target.value)}
+                          placeholder="Search subjects…"
+                          className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-4 text-sm outline-none focus:border-blue-400"
+                        />
+                      </div>
+                      <select
+                        value={overviewSemFilter}
+                        onChange={(e) => setOverviewSemFilter(e.target.value)}
+                        className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-700 outline-none focus:border-blue-400"
+                      >
+                        <option value="">All semesters</option>
+                        {overviewSemesters.map((s) => (
+                          <option key={s} value={String(s)}>
+                            Semester {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <select
+                      value={overviewSort}
+                      onChange={(e) =>
+                        setOverviewSort(
+                          e.target.value as 'semester' | 'code' | 'credits'
+                        )
+                      }
+                      aria-label="Sort subjects"
+                      className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-700 outline-none focus:border-blue-400"
+                    >
+                      <option value="semester">Sort: Semester</option>
+                      <option value="code">Sort: Code</option>
+                      <option value="credits">Sort: Credits</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-3">
+                    {overviewCourses.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-sm text-slate-400">
+                        No subjects match your filter.
+                      </div>
+                    ) : (
+                      overviewCourses.slice(0, 12).map((course) => {
+                        const isOpen = expandedCourseCode === course.code;
+                        const assignedTeachers = faculty.filter((f) =>
+                          f.subjects.includes(course.code)
+                        );
+                        return (
+                          <div
+                            key={course.code}
+                            className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white transition hover:border-slate-300"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
                               <button
                                 type="button"
-                                onClick={() => setSelectedCourse(null)}
-                                className="text-xs text-slate-400 hover:text-slate-700"
+                                onClick={() =>
+                                  setExpandedCourseCode(
+                                    isOpen ? null : course.code
+                                  )
+                                }
+                                className="flex min-w-0 flex-1 items-center gap-3 text-left"
                               >
-                                Clear
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500">
+                                  <ChevronDown
+                                    className={`h-4 w-4 transition-transform ${
+                                      isOpen ? 'rotate-180' : ''
+                                    }`}
+                                  />
+                                </span>
+                                {course.imageUrl && (
+                                  <img
+                                    src={course.imageUrl}
+                                    alt={course.title}
+                                    className="h-9 w-12 shrink-0 rounded-lg border border-slate-200 object-cover"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="truncate text-sm font-extrabold uppercase tracking-tight text-slate-900">
+                                    {course.code} · {course.title}
+                                  </div>
+                                  <div className="text-xs text-slate-500">
+                                    Semester {course.semester} · {course.credits} credits · {course.category}
+                                    {assignedTeachers.length > 0
+                                      ? ` · ${assignedTeachers.map((t) => t.name).join(', ')}`
+                                      : ''}
+                                  </div>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedCourse(course.code);
+                                  document
+                                    .getElementById('dependency-graph-section')
+                                    ?.scrollIntoView({ behavior: 'smooth' });
+                                }}
+                                className="inline-flex items-center gap-1 rounded-full bg-[#f8df72] px-4 py-2 text-xs font-bold text-slate-900 transition hover:bg-[#f5d54d]"
+                              >
+                                View subject
+                                <ChevronRight className="h-3.5 w-3.5" />
                               </button>
                             </div>
-                            <h3 className="mt-1 text-sm font-semibold text-slate-900">
-                              {selectedCourseObj.title}
-                            </h3>
-                            <p className="mt-1.5 text-xs text-slate-600">
-                              {selectedCourseObj.description ||
-                                'No description provided.'}
-                            </p>
-                            <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                              <div className="rounded bg-slate-50 p-2">
-                                <dt className="text-[10px] text-slate-500">
-                                  Semester
-                                </dt>
-                                <dd className="font-mono font-semibold">
-                                  S{selectedCourseObj.semester}
-                                </dd>
+                            {isOpen && (
+                              <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3.5 text-xs text-slate-600">
+                                <p>
+                                  {course.description ||
+                                    'No course description added yet.'}
+                                </p>
+                                <div className="mt-2.5 flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTab('courses')}
+                                    className="rounded-full bg-white px-3 py-1 font-semibold text-slate-800 ring-1 ring-slate-200 hover:bg-slate-100"
+                                  >
+                                    Edit course / image
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTab('timetable')}
+                                    className="rounded-full bg-white px-3 py-1 font-semibold text-slate-800 ring-1 ring-slate-200 hover:bg-slate-100"
+                                  >
+                                    Open Semester {course.semester} timetable
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTab('impact')}
+                                    className="rounded-full bg-rose-50 px-3 py-1 font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100"
+                                  >
+                                    Simulate removal
+                                  </button>
+                                </div>
                               </div>
-                              <div className="rounded bg-slate-50 p-2">
-                                <dt className="text-[10px] text-slate-500">
-                                  Credits
-                                </dt>
-                                <dd className="font-mono font-semibold">
-                                  {selectedCourseObj.credits}
-                                </dd>
-                              </div>
-                            </dl>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* === Interactive Prerequisite Graph + Inspector === */}
+                <section
+                  id="dependency-graph-section"
+                  className="grid grid-cols-1 gap-5 xl:grid-cols-12"
+                >
+                  <div className="xl:col-span-9">
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <h2 className="text-base font-extrabold uppercase tracking-tight text-slate-900">
+                        Prerequisite Dependency Map
+                      </h2>
+                      <span className="text-xs text-slate-500">
+                        {activeSnapshot.analysis.edgeCount} links · Critical path: {activeSnapshot.analysis.criticalPathLength}
+                      </span>
+                    </div>
+                    <DependencyGraph
+                      courses={activeSnapshot.courses}
+                      edges={activeSnapshot.edges}
+                      analysis={activeSnapshot.analysis}
+                      selectedCourse={selectedCourse}
+                      onSelectCourse={setSelectedCourse}
+                    />
+                  </div>
+                  <div className="space-y-4 xl:col-span-3">
+                    {selectedCourseObj ? (
+                      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-[#f6f8fa]">
+                        {selectedCourseObj.imageUrl && (
+                          <img
+                            src={selectedCourseObj.imageUrl}
+                            alt={selectedCourseObj.title}
+                            className="h-32 w-full object-cover"
+                          />
+                        )}
+                        <div className="p-4">
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono text-sm font-bold text-blue-700">
+                              {selectedCourseObj.code}
+                            </span>
                             <button
                               type="button"
-                              onClick={() => setActiveTab('impact')}
-                              className="mt-3 w-full rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                              onClick={() => setSelectedCourse(null)}
+                              className="text-xs text-slate-400 hover:text-slate-700"
                             >
-                              Simulate Removing {selectedCourseObj.code}
+                              Clear
                             </button>
                           </div>
+                          <h3 className="mt-1 text-sm font-bold text-slate-900">
+                            {selectedCourseObj.title}
+                          </h3>
+                          <p className="mt-1 text-xs text-slate-600">
+                            {selectedCourseObj.description || 'No description provided.'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('impact')}
+                            className="mt-3 w-full rounded-full bg-[#f8df72] px-3 py-2 text-xs font-bold text-slate-900 hover:bg-[#f5d54d]"
+                          >
+                            Simulate Removing {selectedCourseObj.code}
+                          </button>
                         </div>
-                      ) : (
-                        <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500 shadow-xs">
-                          Click any course node on the graph to highlight its
-                          upstream prerequisites (sky) and transitive downstream
-                          dependents (amber).
-                        </div>
-                      )}
+                      </div>
+                    ) : (
+                      <div className="rounded-3xl bg-[#f1f4f6] p-5 text-xs text-slate-600">
+                        Click any subject node in the graph to highlight its upstream prerequisites and downstream dependents.
+                      </div>
+                    )}
 
-                      {/* Active Violations panel */}
-                      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                        <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                          <Activity className="h-3.5 w-3.5 text-indigo-600" />
-                          Structural Diagnostics (
-                          {activeSnapshot.analysis.violations.length})
-                        </h3>
-                        <div className="mt-3 space-y-2">
-                          {activeSnapshot.analysis.violations.length === 0 ? (
-                            <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                              <CheckCircle2 className="h-4 w-4 shrink-0" />
-                              Zero structural or credit violations.
-                            </div>
-                          ) : (
-                            activeSnapshot.analysis.violations.map((v) => (
-                              <div
-                                key={v.signature}
-                                className={`rounded-lg border px-2.5 py-2 text-[11px] ${
-                                  v.severity === 'ERROR'
-                                    ? 'border-rose-200 bg-rose-50 text-rose-800'
-                                    : 'border-amber-200 bg-amber-50 text-amber-800'
-                                }`}
-                              >
-                                <div className="flex items-center gap-1 font-semibold">
-                                  <AlertTriangle className="h-3 w-3 shrink-0" />
-                                  {v.type}
-                                </div>
-                                <p className="mt-0.5 leading-snug">
-                                  {v.message}
-                                </p>
+                    <div className="rounded-3xl bg-[#f1f4f6] p-5">
+                      <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-800">
+                        <Activity className="h-3.5 w-3.5 text-blue-600" />
+                        Diagnostics ({activeSnapshot.analysis.violations.length})
+                      </h3>
+                      <div className="mt-3 space-y-2">
+                        {activeSnapshot.analysis.violations.length === 0 ? (
+                          <div className="flex items-center gap-2 rounded-2xl bg-[#def2e6] px-3 py-2.5 text-xs font-medium text-emerald-900">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                            Curriculum is healthy — zero issues.
+                          </div>
+                        ) : (
+                          activeSnapshot.analysis.violations.map((v) => (
+                            <div
+                              key={v.signature}
+                              className={`rounded-2xl px-3 py-2 text-[11px] ${
+                                v.severity === 'ERROR'
+                                  ? 'bg-[#fce2e6] text-rose-900'
+                                  : 'bg-[#fef3c7] text-amber-900'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1 font-bold">
+                                <AlertTriangle className="h-3 w-3 shrink-0" />
+                                {v.type}
                               </div>
-                            ))
-                          )}
-                        </div>
+                              <p className="mt-0.5 leading-snug">{v.message}</p>
+                            </div>
+                          ))
+                        )}
                       </div>
                     </div>
                   </div>
-                </div>
-              )}
+                </section>
+              </div>
+            )}
 
-              {activeTab === 'courses' && activeSnapshot && (
-                <CoursesEditorView
-                  snapshot={activeSnapshot}
-                  onSnapshotUpdated={(snap) => {
-                    setActiveSnapshot(snap);
-                    void loadProgramWorkspace(selectedProgramId, snap.id);
-                  }}
-                  onCreateDraftFromSnapshot={() =>
-                    void handleCreateDraft(activeSnapshot.id)
-                  }
-                  onReloadSnapshot={() =>
-                    void loadSnapshotDetail(activeSnapshot.id)
-                  }
-                  onToast={pushToast}
-                />
-              )}
+            {activeTab === 'courses' && activeSnapshot && (
+              <CoursesEditorView
+                snapshot={activeSnapshot}
+                onSnapshotUpdated={(snap) => {
+                  setActiveSnapshot(snap);
+                  void loadProgramWorkspace(selectedProgramId, snap.id);
+                }}
+                onCreateDraftFromSnapshot={() =>
+                  void handleCreateDraft(activeSnapshot.id)
+                }
+                onReloadSnapshot={() =>
+                  void loadSnapshotDetail(activeSnapshot.id)
+                }
+                onToast={pushToast}
+              />
+            )}
 
-              {activeTab === 'impact' && activeSnapshot && (
-                <ImpactSimulator
-                  snapshotId={activeSnapshot.id}
-                  courses={activeSnapshot.courses}
-                  edges={activeSnapshot.edges}
-                  analysis={activeSnapshot.analysis}
-                  onProposalCreated={() => {
-                    void loadProgramWorkspace(
-                      selectedProgramId,
-                      activeSnapshot.id
-                    );
-                    setActiveTab('proposals');
-                  }}
-                  onToast={pushToast}
-                />
-              )}
+            {activeTab === 'faculty' && activeSnapshot && (
+              <FacultyView
+                programId={selectedProgramId}
+                courses={activeSnapshot.courses}
+                faculty={faculty}
+                onRefresh={() =>
+                  void loadProgramWorkspace(selectedProgramId, selectedSnapshotId)
+                }
+                onToast={pushToast}
+              />
+            )}
 
-              {activeTab === 'snapshots' && (
-                <SnapshotDiffView
-                  snapshots={snapshots}
-                  onCreateDraft={() => void handleCreateDraft()}
-                  onSelectSnapshot={(id) => {
-                    setSelectedSnapshotId(id);
-                    void loadSnapshotDetail(id);
-                    setActiveTab('overview');
-                  }}
-                  onVerifySnapshot={(id) => void handleVerifySnapshot(id)}
-                  onToast={pushToast}
-                />
-              )}
+            {activeTab === 'timetable' && activeSnapshot && (
+              <TimetableView
+                programId={selectedProgramId}
+                snapshotId={activeSnapshot.id}
+                courses={activeSnapshot.courses}
+                faculty={faculty}
+                timetables={timetables}
+                onRefresh={() =>
+                  void loadProgramWorkspace(selectedProgramId, selectedSnapshotId)
+                }
+                onToast={pushToast}
+              />
+            )}
 
-              {activeTab === 'proposals' && activeSnapshot && (
-                <ProposalsView
-                  programId={selectedProgramId}
-                  currentUser={user}
-                  snapshots={snapshots}
-                  activeCourses={activeSnapshot.courses}
-                  proposals={proposals}
-                  onRefresh={() =>
-                    void loadProgramWorkspace(
-                      selectedProgramId,
-                      selectedSnapshotId
-                    )
-                  }
-                  onToast={pushToast}
-                />
-              )}
+            {activeTab === 'impact' && activeSnapshot && (
+              <ImpactSimulator
+                snapshotId={activeSnapshot.id}
+                courses={activeSnapshot.courses}
+                edges={activeSnapshot.edges}
+                analysis={activeSnapshot.analysis}
+                onProposalCreated={() => {
+                  void loadProgramWorkspace(
+                    selectedProgramId,
+                    activeSnapshot.id
+                  );
+                  setActiveTab('proposals');
+                }}
+                onToast={pushToast}
+              />
+            )}
 
-              {activeTab === 'audit' && (
-                <AuditLogView
-                  programId={selectedProgramId}
-                  onToast={pushToast}
-                />
-              )}
+            {activeTab === 'snapshots' && (
+              <SnapshotDiffView
+                snapshots={snapshots}
+                onCreateDraft={() => void handleCreateDraft()}
+                onSelectSnapshot={(id) => {
+                  setSelectedSnapshotId(id);
+                  void loadSnapshotDetail(id);
+                  setActiveTab('overview');
+                }}
+                onVerifySnapshot={(id) => void handleVerifySnapshot(id)}
+                onToast={pushToast}
+              />
+            )}
 
-              {activeTab === 'users' && user.role === 'ADMIN' && (
-                <UsersAdminView onToast={pushToast} />
-              )}
-            </>
-          )}
-        </main>
-      </div>
+            {activeTab === 'proposals' && activeSnapshot && (
+              <ProposalsView
+                programId={selectedProgramId}
+                currentUser={user}
+                snapshots={snapshots}
+                activeCourses={activeSnapshot.courses}
+                proposals={proposals}
+                onRefresh={() =>
+                  void loadProgramWorkspace(
+                    selectedProgramId,
+                    selectedSnapshotId
+                  )
+                }
+                onToast={pushToast}
+              />
+            )}
+
+            {activeTab === 'audit' && (
+              <AuditLogView
+                programId={selectedProgramId}
+                onToast={pushToast}
+              />
+            )}
+
+            {activeTab === 'users' && user.role === 'ADMIN' && (
+              <UsersAdminView onToast={pushToast} />
+            )}
+          </>
+        )}
+      </main>
 
       {/* New Program Modal */}
       {showNewProgram && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
           <form
             onSubmit={handleCreateProgram}
-            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-lg font-extrabold text-slate-900">
                 Create Degree Program
               </h2>
               <button
                 type="button"
                 onClick={() => setShowNewProgram(false)}
-                className="rounded p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="font-medium text-slate-700">Program Code</label>
+                <label className="font-semibold text-slate-700">Program Code</label>
                 <input
                   required
                   placeholder="EE-BS"
@@ -953,11 +1107,11 @@ export default function App() {
                   onChange={(e) =>
                     setNewProgram((p) => ({ ...p, code: e.target.value }))
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono uppercase"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase"
                 />
               </div>
               <div>
-                <label className="font-medium text-slate-700">Program Name</label>
+                <label className="font-semibold text-slate-700">Program Name</label>
                 <input
                   required
                   placeholder="B.S. Electrical Engineering"
@@ -965,12 +1119,12 @@ export default function App() {
                   onChange={(e) =>
                     setNewProgram((p) => ({ ...p, name: e.target.value }))
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-medium text-slate-700">Department</label>
+                  <label className="font-semibold text-slate-700">Department</label>
                   <input
                     required
                     placeholder="Electrical Engineering"
@@ -978,11 +1132,11 @@ export default function App() {
                     onChange={(e) =>
                       setNewProgram((p) => ({ ...p, department: e.target.value }))
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="font-medium text-slate-700">
+                  <label className="font-semibold text-slate-700">
                     Max Credits/Sem
                   </label>
                   <input
@@ -997,12 +1151,12 @@ export default function App() {
                         maxCreditsPerSemester: Number(e.target.value),
                       }))
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
                   />
                 </div>
               </div>
               <div>
-                <label className="font-medium text-slate-700">
+                <label className="font-semibold text-slate-700">
                   Admin Contact Email (optional)
                 </label>
                 <input
@@ -1012,18 +1166,18 @@ export default function App() {
                   onChange={(e) =>
                     setNewProgram((p) => ({ ...p, adminEmail: e.target.value }))
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
                 />
               </div>
               <div>
-                <label className="font-medium text-slate-700">Description</label>
+                <label className="font-semibold text-slate-700">Description</label>
                 <textarea
                   rows={2}
                   value={newProgram.description}
                   onChange={(e) =>
                     setNewProgram((p) => ({ ...p, description: e.target.value }))
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
                 />
               </div>
             </div>
@@ -1031,13 +1185,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowNewProgram(false)}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600"
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                className="rounded-full bg-blue-500 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-600"
               >
                 Create Program
               </button>
