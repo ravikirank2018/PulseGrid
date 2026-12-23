@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  HelpCircle,
   Lock,
   LogOut,
   Menu,
@@ -40,7 +41,10 @@ import { AuditLogView } from './components/AuditLogView';
 import { UsersAdminView } from './components/UsersAdminView';
 import { FacultyView } from './components/FacultyView';
 import { TimetableView } from './components/TimetableView';
+import { OnboardingGuideModal } from './components/OnboardingGuideModal';
 import { ToastStack, type ToastMessage } from './components/Toast';
+
+const GUIDE_STORAGE_KEY = 'curriculum_os_guide_dismissed_v1';
 
 type TabKey =
   | 'overview'
@@ -79,6 +83,13 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [showNewProgram, setShowNewProgram] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(GUIDE_STORAGE_KEY) !== 'true';
+    } catch {
+      return false;
+    }
+  });
   const [newProgram, setNewProgram] = useState({
     code: '',
     name: '',
@@ -91,6 +102,15 @@ export default function App() {
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
+
+  function dismissGuide() {
+    setShowGuideModal(false);
+    try {
+      localStorage.setItem(GUIDE_STORAGE_KEY, 'true');
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  }
 
   const pushToast = useCallback(
     (tone: ToastMessage['tone'], text: string) => {
@@ -546,6 +566,12 @@ export default function App() {
             ))}
           </select>
 
+          {activeProgram?.code === 'GIT-CSE' && (
+            <span className="inline-flex items-center rounded-full bg-[#d8ccf8]/70 px-3 py-1 text-[11px] font-bold text-slate-900">
+              Demo College
+            </span>
+          )}
+
           {activeSnapshot && (
             <span
               className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold ${
@@ -576,6 +602,14 @@ export default function App() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowGuideModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-blue-600" />
+            Guide
+          </button>
           {activeSnapshot && (
             <button
               type="button"
@@ -1199,6 +1233,13 @@ export default function App() {
           </form>
         </div>
       )}
+
+      <OnboardingGuideModal
+        open={showGuideModal}
+        onClose={dismissGuide}
+        onSkip={dismissGuide}
+        onJumpToTab={(tab) => setActiveTab(tab)}
+      />
 
       <ToastStack
         messages={toasts}

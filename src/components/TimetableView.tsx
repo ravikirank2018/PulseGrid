@@ -413,7 +413,7 @@ export function TimetableView({
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] border-separate border-spacing-2 text-left text-xs">
+            <table className="w-full min-w-[780px] table-fixed border-separate border-spacing-2 text-left text-xs">
               <thead>
                 <tr>
                   <th className="w-28 rounded-xl bg-[#d8e4c5] px-3 py-2.5 text-xs font-bold uppercase text-slate-900">
